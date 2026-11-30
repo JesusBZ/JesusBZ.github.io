@@ -1,19 +1,19 @@
 {
   "schema_version": "v4_hybrid_3tier",
   "first_recorded_utc": "2026-11-24T15:51:45Z",
-  "last_sync_utc": "2026-11-29T19:28:09Z",
-  "execution_cycles": 5629,
+  "last_sync_utc": "2026-11-30T01:30:42Z",
+  "execution_cycles": 5982,
   "genesis_sha256": "bbaad57ab32ec46d425dbf9ea2e3c69293dc8aebec275a7ce705efb58b7857f3",
-  "chain_root_sha256": "34d2756715cf9ef7f1d4f4bf1ff15fb93cbf3aa00d3f90be61851b72640cf0ba",
-  "total_certified_orders": 94,
+  "chain_root_sha256": "68bce35691486a44fef563c9edb3000deb9abdc42973e1d285f6c43e65677fef",
+  "total_certified_orders": 96,
   "bots": {
     "bot_a": {
       "code": "BOT A",
       "timeframe": "Intrad\u00eda 15m / Filtro 1H & GMM",
       "inception_utc": "2026-11-14 23:15 UTC",
-      "final_usd": 1006.92,
-      "net_pnl_usd": 6.92,
-      "total_orders": 38
+      "final_usd": 1006.35,
+      "net_pnl_usd": 6.35,
+      "total_orders": 39
     },
     "bot_b": {
       "code": "BOT B",
@@ -27,9 +27,9 @@
       "code": "BOT C",
       "timeframe": "Contratos SWAP 4H + Carry 8H & OI",
       "inception_utc": "2026-10-10 08:00 UTC",
-      "final_usd": 1006.93,
-      "net_pnl_usd": 6.93,
-      "total_orders": 173
+      "final_usd": 1011.03,
+      "net_pnl_usd": 11.03,
+      "total_orders": 174
     },
     "bot_d": {
       "code": "BOT D",
@@ -2570,16 +2570,72 @@
       "prev_hash": "e10b423ec18e116661bae7c1f39854e80dbcb1dd5f8d2f5a8231ea3721921c71",
       "canonical_payload": "e10b423ec18e116661bae7c1f39854e80dbcb1dd5f8d2f5a8231ea3721921c71|JBZ-C-0094|bot_c|2026-11-29 08:00 UTC|ETH-USDT-SWAP|CLOSE|0.139222|1648.46|1647.51|1648.47",
       "sha256": "34d2756715cf9ef7f1d4f4bf1ff15fb93cbf3aa00d3f90be61851b72640cf0ba"
+    },
+    {
+      "bot_id": "bot_c",
+      "bot_code": "BOT C",
+      "time_utc": "2026-11-29 20:00 UTC",
+      "ts_iso": "2026-11-29 20:00",
+      "coin": "AVAX",
+      "instrument": "AVAX-USDT-SWAP",
+      "side_type": "SHORT",
+      "action": "COBERTURA SHORT FUTUROS",
+      "units": 32.678517,
+      "price": 6.497,
+      "bar_low": 6.496,
+      "bar_high": 6.497,
+      "sl_price": 6.849,
+      "tp_price": 5.9337,
+      "volume_rel": 0.86,
+      "notional_usd": 212.31,
+      "fee_usd": 0.106,
+      "realized_pnl_usd": null,
+      "realized_pnl_pct": null,
+      "telemetry": "EMA21/55=-2.33% | Mom24=-1.4% | ADX=27.3 | Carry=-0.008%",
+      "bot_inception_utc": "2026-10-10 08:00 UTC",
+      "bot_equity_ref_usd": 1006.82,
+      "tx_id": "JBZ-C-0095",
+      "prev_hash": "34d2756715cf9ef7f1d4f4bf1ff15fb93cbf3aa00d3f90be61851b72640cf0ba",
+      "canonical_payload": "34d2756715cf9ef7f1d4f4bf1ff15fb93cbf3aa00d3f90be61851b72640cf0ba|JBZ-C-0095|bot_c|2026-11-29 20:00 UTC|AVAX-USDT-SWAP|SHORT|32.678517|6.497|6.496|6.497",
+      "sha256": "e64fa23646b2f56026897759ad97f51721f942a4874eaeabaca9a19eca75cb04"
+    },
+    {
+      "bot_id": "bot_a",
+      "bot_code": "BOT A",
+      "time_utc": "2026-11-30 00:45 UTC",
+      "ts_iso": "2026-11-30 00:45",
+      "coin": "BNB",
+      "instrument": "BNB-USDT",
+      "side_type": "BUY",
+      "action": "COMPRA IMPULSO 15M/VOLUMEN",
+      "units": 0.435277,
+      "price": 555.19,
+      "bar_low": 555.12,
+      "bar_high": 555.49,
+      "sl_price": 550.47,
+      "tp_price": 563.69,
+      "volume_rel": 1.26,
+      "notional_usd": 241.66,
+      "fee_usd": 0.29,
+      "realized_pnl_usd": null,
+      "realized_pnl_pct": null,
+      "telemetry": "EMA9>21 | ATR=0.42% | ADX1H=21 | OBV=+0.08 | Vol=1.26x | Reg=MERCADO_LATERAL",
+      "bot_inception_utc": "2026-11-14 23:15 UTC",
+      "bot_equity_ref_usd": 1006.76,
+      "tx_id": "JBZ-A-0096",
+      "prev_hash": "e64fa23646b2f56026897759ad97f51721f942a4874eaeabaca9a19eca75cb04",
+      "canonical_payload": "e64fa23646b2f56026897759ad97f51721f942a4874eaeabaca9a19eca75cb04|JBZ-A-0096|bot_a|2026-11-30 00:45 UTC|BNB-USDT|BUY|0.435277|555.19|555.12|555.49",
+      "sha256": "68bce35691486a44fef563c9edb3000deb9abdc42973e1d285f6c43e65677fef"
     }
   ],
   "portfolios": {
     "bot_a": {
-      "cash_usd": 1006.924385,
+      "cash_usd": 764.972538,
       "units": {
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
-        "BNB": 0.0,
+        "BNB": 0.43527696,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
@@ -2589,7 +2645,7 @@
         "BTC": 58164.6,
         "ETH": 0.0,
         "SOL": 74.14,
-        "BNB": 586.89,
+        "BNB": 555.191,
         "XRP": 0.963,
         "ADA": 0.1402,
         "AVAX": 6.654,
@@ -2599,7 +2655,7 @@
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
-        "BNB": 0.0,
+        "BNB": 0.28999422,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
@@ -2619,7 +2675,7 @@
         "BTC": 58599.5,
         "ETH": 0.0,
         "SOL": 74.31,
-        "BNB": 589.52,
+        "BNB": 558.34,
         "XRP": 0.9752,
         "ADA": 0.1424,
         "AVAX": 0.0,
@@ -2629,7 +2685,7 @@
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
-        "BNB": 0.0,
+        "BNB": 553.36938124,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
@@ -2639,13 +2695,13 @@
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
-        "BNB": 0.0,
+        "BNB": 563.6854223,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
         "LINK": 0.0
       },
-      "fees_cum": 3.068137,
+      "fees_cum": 3.358131,
       "eq_curve": [
         1000.0,
         1005.2101,
@@ -3958,7 +4014,32 @@
         1006.9244,
         1006.9244,
         1006.9244,
-        1006.9244
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.9244,
+        1006.7645,
+        1006.721,
+        1007.5437,
+        1006.351
       ],
       "rets": [
         0.0052101,
@@ -5271,7 +5352,32 @@
         -1e-08,
         -1e-08,
         -1e-08,
-        -1e-08
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -1e-08,
+        -0.00015876,
+        -4.32e-05,
+        0.00081719,
+        -0.00118375
       ],
       "trades": [
         {
@@ -6137,9 +6243,31 @@
           "realized_pnl_usd": -4.08,
           "realized_pnl_pct": -1.68,
           "telemetry": "Cierre Tiempo Real | Entrada=6.654 | SL=6.5613 | Vol=0.73x"
+        },
+        {
+          "bot_id": "bot_a",
+          "bot_code": "BOT A",
+          "time_utc": "2026-11-30 00:45 UTC",
+          "ts_iso": "2026-11-30 00:45",
+          "coin": "BNB",
+          "instrument": "BNB-USDT",
+          "side_type": "BUY",
+          "action": "COMPRA IMPULSO 15M/VOLUMEN",
+          "units": 0.435277,
+          "price": 555.19,
+          "bar_low": 555.12,
+          "bar_high": 555.49,
+          "sl_price": 550.47,
+          "tp_price": 563.69,
+          "volume_rel": 1.26,
+          "notional_usd": 241.66,
+          "fee_usd": 0.29,
+          "realized_pnl_usd": null,
+          "realized_pnl_pct": null,
+          "telemetry": "EMA9>21 | ATR=0.42% | ADX1H=21 | OBV=+0.08 | Vol=1.26x | Reg=MERCADO_LATERAL"
         }
       ],
-      "cur_day": "2026-11-29",
+      "cur_day": "2026-11-30",
       "day_anchor_eq": 1006.9244,
       "circuit_halted_day": false,
       "dates": [
@@ -7454,10 +7582,35 @@
         "2026-11-29 18:30",
         "2026-11-29 18:45",
         "2026-11-29 19:00",
-        "2026-11-29 19:15"
+        "2026-11-29 19:15",
+        "2026-11-29 19:30",
+        "2026-11-29 19:45",
+        "2026-11-29 20:00",
+        "2026-11-29 20:15",
+        "2026-11-29 20:30",
+        "2026-11-29 20:45",
+        "2026-11-29 21:00",
+        "2026-11-29 21:15",
+        "2026-11-29 21:30",
+        "2026-11-29 21:45",
+        "2026-11-29 22:00",
+        "2026-11-29 22:15",
+        "2026-11-29 22:30",
+        "2026-11-29 22:45",
+        "2026-11-29 23:00",
+        "2026-11-29 23:15",
+        "2026-11-29 23:30",
+        "2026-11-29 23:45",
+        "2026-11-30 00:00",
+        "2026-11-30 00:15",
+        "2026-11-30 00:30",
+        "2026-11-30 00:45",
+        "2026-11-30 01:00",
+        "2026-11-30 01:15",
+        "2026-11-30 01:30"
       ],
       "inception_utc": "2026-11-14 23:15 UTC",
-      "last_closed_bar": "2026-11-29 19:15",
+      "last_closed_bar": "2026-11-30 01:30",
       "sl_cooldown_step": {
         "BTC": -1,
         "ETH": -1,
@@ -7468,11 +7621,11 @@
         "AVAX": -1,
         "LINK": -1
       },
-      "bar_step_a": 331
+      "bar_step_a": 356
     },
     "bot_b": {
       "inception_utc": "2026-05-28 00:00 UTC",
-      "last_closed_bar": "2026-11-29",
+      "last_closed_bar": "2026-11-30",
       "cash_usd": 1025.9898,
       "fees_cum": 16.6,
       "units": {
@@ -7711,7 +7864,8 @@
         "2026-11-25",
         "2026-11-26",
         "2026-11-28",
-        "2026-11-29"
+        "2026-11-29",
+        "2026-11-30"
       ],
       "eq_curve": [
         1000.0,
@@ -7853,6 +8007,7 @@
         1053.7724,
         1053.7724,
         1026.321,
+        1025.9898,
         1025.9898,
         1025.9898,
         1025.9898,
@@ -8085,6 +8240,7 @@
         -3e-08,
         -3e-08,
         -3e-08,
+        0.0,
         0.0,
         0.0
       ],
@@ -10652,18 +10808,18 @@
         "AVAX": 0.0,
         "LINK": 0.0
       },
-      "dd_cooldown_rem": 18,
+      "dd_cooldown_rem": 17,
       "dd_recovery_active": false,
       "dd_anchor_eq": 1025.9898,
       "dd_post_halt_peak": 1025.9898,
-      "dd_bars_since_halt": 4
+      "dd_bars_since_halt": 5
     },
     "bot_c": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-11-29 16:00",
-      "bar_step": 297,
-      "realized_cash_c": 1006.929577,
-      "fees_cum": 18.627048,
+      "last_closed_bar": "2026-11-30 00:00",
+      "bar_step": 299,
+      "realized_cash_c": 1006.810888,
+      "fees_cum": 18.733204,
       "units": {
         "BTC": 0.0,
         "ETH": 0.0,
@@ -10671,7 +10827,7 @@
         "BNB": 0.0,
         "XRP": 0.0,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": -32.67851675,
         "LINK": 0.0
       },
       "entry": {
@@ -10681,7 +10837,7 @@
         "BNB": 548.58,
         "XRP": 0.9286,
         "ADA": 0.1533,
-        "AVAX": 6.357,
+        "AVAX": 6.497,
         "LINK": 9.3772
       },
       "entry_fee": {
@@ -10691,7 +10847,7 @@
         "BNB": 0.0,
         "XRP": 0.0,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 0.10615616,
         "LINK": 0.0
       },
       "sl": {
@@ -10701,7 +10857,7 @@
         "BNB": 0.0,
         "XRP": 0.0,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 6.84904122,
         "LINK": 0.0
       },
       "tp": {
@@ -10711,7 +10867,7 @@
         "BNB": 0.0,
         "XRP": 0.0,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 5.93373406,
         "LINK": 0.0
       },
       "peak": {
@@ -10721,7 +10877,7 @@
         "BNB": 0.0,
         "XRP": 0.0,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 6.262,
         "LINK": 0.0
       },
       "cooldown_step": {
@@ -11032,7 +11188,9 @@
         "2026-11-29 04:00",
         "2026-11-29 08:00",
         "2026-11-29 12:00",
-        "2026-11-29 16:00"
+        "2026-11-29 16:00",
+        "2026-11-29 20:00",
+        "2026-11-30 00:00"
       ],
       "eq_curve": [
         1000.0,
@@ -11332,7 +11490,9 @@
         1007.9004,
         1006.9296,
         1006.9296,
-        1006.9296
+        1006.9296,
+        1006.8234,
+        1010.6016
       ],
       "rets": [
         -0.00655418,
@@ -11631,7 +11791,9 @@
         5.223e-05,
         -0.00096321,
         -2e-08,
-        -2e-08
+        -2e-08,
+        -0.00010545,
+        0.00375259
       ],
       "trades": [
         {
@@ -15607,12 +15769,34 @@
           "realized_pnl_usd": -0.93,
           "realized_pnl_pct": -0.41,
           "telemetry": "Salida por giro EMA21/MACD | Mom24=+0.5% | Vol=0.26x"
+        },
+        {
+          "bot_id": "bot_c",
+          "bot_code": "BOT C",
+          "time_utc": "2026-11-29 20:00 UTC",
+          "ts_iso": "2026-11-29 20:00",
+          "coin": "AVAX",
+          "instrument": "AVAX-USDT-SWAP",
+          "side_type": "SHORT",
+          "action": "COBERTURA SHORT FUTUROS",
+          "units": 32.678517,
+          "price": 6.497,
+          "bar_low": 6.496,
+          "bar_high": 6.497,
+          "sl_price": 6.849,
+          "tp_price": 5.9337,
+          "volume_rel": 0.86,
+          "notional_usd": 212.31,
+          "fee_usd": 0.106,
+          "realized_pnl_usd": null,
+          "realized_pnl_pct": null,
+          "telemetry": "EMA21/55=-2.33% | Mom24=-1.4% | ADX=27.3 | Carry=-0.008%"
         }
       ]
     },
     "bot_d": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-11-29 16:00",
+      "last_closed_bar": "2026-11-30 00:00",
       "cash_usd": 1002.6219,
       "fees_cum": 0.42,
       "units": {
@@ -15983,7 +16167,9 @@
         "2026-11-29 04:00",
         "2026-11-29 08:00",
         "2026-11-29 12:00",
-        "2026-11-29 16:00"
+        "2026-11-29 16:00",
+        "2026-11-29 20:00",
+        "2026-11-30 00:00"
       ],
       "eq_curve": [
         1000.0,
@@ -16251,6 +16437,8 @@
         997.9592,
         998.4171,
         998.7519,
+        1002.6219,
+        1002.6219,
         1002.6219,
         1002.6219,
         1002.6219,
@@ -16582,6 +16770,8 @@
         0.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "trades": [
@@ -16773,8 +16963,8 @@
       "veto_count": 0,
       "gov_meta": {
         "version": 1,
-        "oos_brier_score": 0.1963,
-        "oos_expectancy_pct": -0.788,
+        "oos_brier_score": 0.196,
+        "oos_expectancy_pct": -0.775,
         "train_samples": 2664,
         "purged_gap": 32,
         "reason": "Especificaci\u00f3n Rev. 1 inicializada con validaci\u00f3n cronol\u00f3gica purgada"
@@ -16783,33 +16973,33 @@
   },
   "telemetry": {
     "intraday": {
-      "15m": {
-        "sources": [
-          "KuCoin"
-        ],
-        "last_bar_utc": "2026-11-29T19:00:00Z",
-        "bars_min": 960
-      },
       "1H": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-11-29T18:00:00Z",
+        "last_bar_utc": "2026-11-30T00:00:00Z",
         "bars_min": 400
+      },
+      "15m": {
+        "sources": [
+          "KuCoin"
+        ],
+        "last_bar_utc": "2026-11-30T01:15:00Z",
+        "bars_min": 960
       },
       "4H": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-11-29T12:00:00Z",
+        "last_bar_utc": "2026-11-29T20:00:00Z",
         "bars_min": 960
       }
     },
     "bots_last_closed_bar": {
-      "bot_a": "2026-11-29 19:15",
-      "bot_b": "2026-11-29",
-      "bot_c": "2026-11-29 16:00",
-      "bot_d": "2026-11-29 16:00"
+      "bot_a": "2026-11-30 01:30",
+      "bot_b": "2026-11-30",
+      "bot_c": "2026-11-30 00:00",
+      "bot_d": "2026-11-30 00:00"
     },
     "fresh_15m": true
   },
