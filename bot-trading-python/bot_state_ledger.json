@@ -1,19 +1,19 @@
 {
   "schema_version": "v4_hybrid_3tier",
   "first_recorded_utc": "2026-11-24T15:51:45Z",
-  "last_sync_utc": "2026-12-05T22:31:23Z",
-  "execution_cycles": 14224,
+  "last_sync_utc": "2026-12-06T03:36:32Z",
+  "execution_cycles": 14520,
   "genesis_sha256": "bbaad57ab32ec46d425dbf9ea2e3c69293dc8aebec275a7ce705efb58b7857f3",
-  "chain_root_sha256": "4f531b7c9022b1117f894d5ec49364072adf295978b24a5ae5251850182c3f64",
-  "total_certified_orders": 128,
+  "chain_root_sha256": "d2d7f0d0e3260634715555d2f96d7e4828e6e03fd66b19f28d2ffd3d0d1b2062",
+  "total_certified_orders": 131,
   "bots": {
     "bot_a": {
       "code": "BOT A",
       "timeframe": "Intrad\u00eda 15m / Filtro 1H & GMM",
       "inception_utc": "2026-11-14 23:15 UTC",
-      "final_usd": 996.6,
-      "net_pnl_usd": -3.4,
-      "total_orders": 58
+      "final_usd": 998.22,
+      "net_pnl_usd": -1.78,
+      "total_orders": 61
     },
     "bot_b": {
       "code": "BOT B",
@@ -3486,19 +3486,101 @@
       "prev_hash": "90a21c31bf253503ac7b00ff6cb8aed28557139c6df4ceeaca28e4904006ab87",
       "canonical_payload": "90a21c31bf253503ac7b00ff6cb8aed28557139c6df4ceeaca28e4904006ab87|JBZ-C-0128|bot_c|2026-12-04 22:47 UTC|BNB-USDT-SWAP|CLOSE|0.340829|436.63|436.63|483.46",
       "sha256": "4f531b7c9022b1117f894d5ec49364072adf295978b24a5ae5251850182c3f64"
+    },
+    {
+      "bot_id": "bot_a",
+      "bot_code": "BOT A",
+      "time_utc": "2026-12-06 01:30 UTC",
+      "ts_iso": "2026-12-06 01:30",
+      "coin": "XRP",
+      "instrument": "XRP-USDT",
+      "side_type": "BUY",
+      "action": "COMPRA IMPULSO 15M/VOLUMEN",
+      "units": 173.752604,
+      "price": 0.74386,
+      "bar_low": 0.74386,
+      "bar_high": 0.74497,
+      "sl_price": 0.72952,
+      "tp_price": 0.7663,
+      "volume_rel": 1.46,
+      "notional_usd": 129.25,
+      "fee_usd": 0.155,
+      "realized_pnl_usd": null,
+      "realized_pnl_pct": null,
+      "telemetry": "EMA9>21 | ATR=0.84% | ADX1H=34 | OBV=+0.17 | Vol=1.46x | Reg=ALTA_VOLATILIDAD",
+      "bot_inception_utc": "2026-11-14 23:15 UTC",
+      "bot_equity_ref_usd": 996.62,
+      "tx_id": "JBZ-A-0129",
+      "prev_hash": "4f531b7c9022b1117f894d5ec49364072adf295978b24a5ae5251850182c3f64",
+      "canonical_payload": "4f531b7c9022b1117f894d5ec49364072adf295978b24a5ae5251850182c3f64|JBZ-A-0129|bot_a|2026-12-06 01:30 UTC|XRP-USDT|BUY|173.752604|0.74386|0.74386|0.74497",
+      "sha256": "b620a64a5d9131e89ffd6cdfe0dc50541c582c81edf061f9126e84f2da2ebd83"
+    },
+    {
+      "bot_id": "bot_a",
+      "bot_code": "BOT A",
+      "time_utc": "2026-12-06 01:45 UTC",
+      "ts_iso": "2026-12-06 01:45",
+      "coin": "AVAX",
+      "instrument": "AVAX-USDT",
+      "side_type": "BUY",
+      "action": "COMPRA IMPULSO 15M/VOLUMEN",
+      "units": 25.202173,
+      "price": 5.43,
+      "bar_low": 5.422,
+      "bar_high": 5.435,
+      "sl_price": 5.3312,
+      "tp_price": 5.5847,
+      "volume_rel": 1.18,
+      "notional_usd": 136.85,
+      "fee_usd": 0.164,
+      "realized_pnl_usd": null,
+      "realized_pnl_pct": null,
+      "telemetry": "EMA9>21 | ATR=0.79% | ADX1H=33 | OBV=+0.27 | Vol=1.18x | Reg=ALTA_VOLATILIDAD",
+      "bot_inception_utc": "2026-11-14 23:15 UTC",
+      "bot_equity_ref_usd": 996.37,
+      "tx_id": "JBZ-A-0130",
+      "prev_hash": "b620a64a5d9131e89ffd6cdfe0dc50541c582c81edf061f9126e84f2da2ebd83",
+      "canonical_payload": "b620a64a5d9131e89ffd6cdfe0dc50541c582c81edf061f9126e84f2da2ebd83|JBZ-A-0130|bot_a|2026-12-06 01:45 UTC|AVAX-USDT|BUY|25.202173|5.43|5.422|5.435",
+      "sha256": "20227df3d1b6359098c2cfaa1d9026f51c936d2a320e475f9dacb3eb6ad27e2e"
+    },
+    {
+      "bot_id": "bot_a",
+      "bot_code": "BOT A",
+      "time_utc": "2026-12-06 03:09 UTC",
+      "ts_iso": "2026-12-06 03:09",
+      "coin": "AVAX",
+      "instrument": "AVAX-USDT",
+      "side_type": "SELL",
+      "action": "TOMA PARCIAL 45% (1.75x ATR)",
+      "units": 11.340978,
+      "price": 5.5,
+      "bar_low": 5.448,
+      "bar_high": 5.5,
+      "volume_rel": 1.03,
+      "notional_usd": 62.38,
+      "fee_usd": 0.075,
+      "realized_pnl_usd": 0.65,
+      "realized_pnl_pct": 1.05,
+      "telemetry": "Parcial Tiempo Real | SL Protegido=5.4653 | Vol=1.03x",
+      "bot_inception_utc": "2026-11-14 23:15 UTC",
+      "bot_equity_ref_usd": 998.08,
+      "tx_id": "JBZ-A-0131",
+      "prev_hash": "20227df3d1b6359098c2cfaa1d9026f51c936d2a320e475f9dacb3eb6ad27e2e",
+      "canonical_payload": "20227df3d1b6359098c2cfaa1d9026f51c936d2a320e475f9dacb3eb6ad27e2e|JBZ-A-0131|bot_a|2026-12-06 03:09 UTC|AVAX-USDT|SELL|11.340978|5.5|5.448|5.5",
+      "sha256": "d2d7f0d0e3260634715555d2f96d7e4828e6e03fd66b19f28d2ffd3d0d1b2062"
     }
   ],
   "portfolios": {
     "bot_a": {
-      "cash_usd": 996.596199,
+      "cash_usd": 792.482001,
       "units": {
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.0,
+        "XRP": 173.75260388,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 13.86119507,
         "LINK": 0.0
       },
       "entry": {
@@ -3506,9 +3588,9 @@
         "ETH": 1665.63,
         "SOL": 70.78,
         "BNB": 555.191,
-        "XRP": 0.963,
+        "XRP": 0.74386,
         "ADA": 0.151,
-        "AVAX": 6.431,
+        "AVAX": 5.43,
         "LINK": 8.9932
       },
       "entry_fee": {
@@ -3516,9 +3598,9 @@
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.0,
+        "XRP": 0.15509713,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 0.09031955,
         "LINK": 0.0
       },
       "partial_taken": {
@@ -3528,7 +3610,7 @@
         "BNB": false,
         "XRP": false,
         "ADA": false,
-        "AVAX": false,
+        "AVAX": true,
         "LINK": false
       },
       "peak": {
@@ -3536,9 +3618,9 @@
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.9752,
+        "XRP": 0.74973,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 5.523,
         "LINK": 9.004
       },
       "sl": {
@@ -3546,9 +3628,9 @@
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.0,
+        "XRP": 0.7295207,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 5.465295,
         "LINK": 0.0
       },
       "tp": {
@@ -3556,12 +3638,12 @@
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.0,
+        "XRP": 0.76630412,
         "ADA": 0.0,
-        "AVAX": 0.0,
+        "AVAX": 5.58471705,
         "LINK": 0.0
       },
-      "fees_cum": 8.25993,
+      "fees_cum": 8.654094,
       "eq_curve": [
         1000.0,
         1005.2101,
@@ -5463,7 +5545,27 @@
         996.5962,
         996.5962,
         996.5962,
-        996.5962
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.5962,
+        996.6218,
+        996.369,
+        996.8469,
+        997.1067,
+        996.6897,
+        996.8931,
+        995.926,
+        998.036,
+        999.2025
       ],
       "rets": [
         0.0052101,
@@ -7365,7 +7467,27 @@
         -0.0,
         -0.0,
         -0.0,
-        -0.0
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        -0.0,
+        2.569e-05,
+        -0.00025367,
+        0.00047963,
+        0.00026066,
+        -0.00041818,
+        0.00020405,
+        -0.00097011,
+        0.00211863,
+        0.00116878
       ],
       "trades": [
         {
@@ -8649,9 +8771,73 @@
           "realized_pnl_usd": 0.52,
           "realized_pnl_pct": 0.4,
           "telemetry": "Cierre Tiempo Real | Entrada=1665.63 | SL=1676.46 | Vol=0.70x"
+        },
+        {
+          "bot_id": "bot_a",
+          "bot_code": "BOT A",
+          "time_utc": "2026-12-06 01:30 UTC",
+          "ts_iso": "2026-12-06 01:30",
+          "coin": "XRP",
+          "instrument": "XRP-USDT",
+          "side_type": "BUY",
+          "action": "COMPRA IMPULSO 15M/VOLUMEN",
+          "units": 173.752604,
+          "price": 0.74386,
+          "bar_low": 0.74386,
+          "bar_high": 0.74497,
+          "sl_price": 0.72952,
+          "tp_price": 0.7663,
+          "volume_rel": 1.46,
+          "notional_usd": 129.25,
+          "fee_usd": 0.155,
+          "realized_pnl_usd": null,
+          "realized_pnl_pct": null,
+          "telemetry": "EMA9>21 | ATR=0.84% | ADX1H=34 | OBV=+0.17 | Vol=1.46x | Reg=ALTA_VOLATILIDAD"
+        },
+        {
+          "bot_id": "bot_a",
+          "bot_code": "BOT A",
+          "time_utc": "2026-12-06 01:45 UTC",
+          "ts_iso": "2026-12-06 01:45",
+          "coin": "AVAX",
+          "instrument": "AVAX-USDT",
+          "side_type": "BUY",
+          "action": "COMPRA IMPULSO 15M/VOLUMEN",
+          "units": 25.202173,
+          "price": 5.43,
+          "bar_low": 5.422,
+          "bar_high": 5.435,
+          "sl_price": 5.3312,
+          "tp_price": 5.5847,
+          "volume_rel": 1.18,
+          "notional_usd": 136.85,
+          "fee_usd": 0.164,
+          "realized_pnl_usd": null,
+          "realized_pnl_pct": null,
+          "telemetry": "EMA9>21 | ATR=0.79% | ADX1H=33 | OBV=+0.27 | Vol=1.18x | Reg=ALTA_VOLATILIDAD"
+        },
+        {
+          "bot_id": "bot_a",
+          "bot_code": "BOT A",
+          "time_utc": "2026-12-06 03:09 UTC",
+          "ts_iso": "2026-12-06 03:09",
+          "coin": "AVAX",
+          "instrument": "AVAX-USDT",
+          "side_type": "SELL",
+          "action": "TOMA PARCIAL 45% (1.75x ATR)",
+          "units": 11.340978,
+          "price": 5.5,
+          "bar_low": 5.448,
+          "bar_high": 5.5,
+          "volume_rel": 1.03,
+          "notional_usd": 62.38,
+          "fee_usd": 0.075,
+          "realized_pnl_usd": 0.65,
+          "realized_pnl_pct": 1.05,
+          "telemetry": "Parcial Tiempo Real | SL Protegido=5.4653 | Vol=1.03x"
         }
       ],
-      "cur_day": "2026-12-05",
+      "cur_day": "2026-12-06",
       "day_anchor_eq": 996.5962,
       "circuit_halted_day": false,
       "dates": [
@@ -10555,10 +10741,30 @@
         "2026-12-05 21:45",
         "2026-12-05 22:00",
         "2026-12-05 22:15",
-        "2026-12-05 22:30"
+        "2026-12-05 22:30",
+        "2026-12-05 22:45",
+        "2026-12-05 23:00",
+        "2026-12-05 23:15",
+        "2026-12-05 23:30",
+        "2026-12-05 23:45",
+        "2026-12-06 00:00",
+        "2026-12-06 00:15",
+        "2026-12-06 00:30",
+        "2026-12-06 00:45",
+        "2026-12-06 01:00",
+        "2026-12-06 01:15",
+        "2026-12-06 01:30",
+        "2026-12-06 01:45",
+        "2026-12-06 02:00",
+        "2026-12-06 02:15",
+        "2026-12-06 02:30",
+        "2026-12-06 02:45",
+        "2026-12-06 03:00",
+        "2026-12-06 03:15",
+        "2026-12-06 03:30"
       ],
       "inception_utc": "2026-11-14 23:15 UTC",
-      "last_closed_bar": "2026-12-05 22:30",
+      "last_closed_bar": "2026-12-06 03:30",
       "sl_cooldown_step": {
         "BTC": -1,
         "ETH": -1,
@@ -10569,11 +10775,11 @@
         "AVAX": -1,
         "LINK": 589
       },
-      "bar_step_a": 920
+      "bar_step_a": 940
     },
     "bot_b": {
       "inception_utc": "2026-05-28 00:00 UTC",
-      "last_closed_bar": "2026-12-05",
+      "last_closed_bar": "2026-12-06",
       "cash_usd": 1025.9898,
       "fees_cum": 16.6,
       "units": {
@@ -10818,7 +11024,8 @@
         "2026-12-02",
         "2026-12-03",
         "2026-12-04",
-        "2026-12-05"
+        "2026-12-05",
+        "2026-12-06"
       ],
       "eq_curve": [
         1000.0,
@@ -10960,6 +11167,7 @@
         1053.7724,
         1053.7724,
         1026.321,
+        1025.9898,
         1025.9898,
         1025.9898,
         1025.9898,
@@ -11198,6 +11406,7 @@
         -3e-08,
         -3e-08,
         -3e-08,
+        0.0,
         0.0,
         0.0,
         0.0,
@@ -13771,16 +13980,16 @@
         "AVAX": 0.0,
         "LINK": 0.0
       },
-      "dd_cooldown_rem": 12,
+      "dd_cooldown_rem": 11,
       "dd_recovery_active": false,
       "dd_anchor_eq": 1025.9898,
       "dd_post_halt_peak": 1025.9898,
-      "dd_bars_since_halt": 10
+      "dd_bars_since_halt": 11
     },
     "bot_c": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-12-05 20:00",
-      "bar_step": 334,
+      "last_closed_bar": "2026-12-06 00:00",
+      "bar_step": 335,
       "realized_cash_c": 1059.735792,
       "fees_cum": 19.894078,
       "units": {
@@ -14188,7 +14397,8 @@
         "2026-12-05 08:00",
         "2026-12-05 12:00",
         "2026-12-05 16:00",
-        "2026-12-05 20:00"
+        "2026-12-05 20:00",
+        "2026-12-06 00:00"
       ],
       "eq_curve": [
         1000.0,
@@ -14520,6 +14730,7 @@
         1020.1438,
         1023.8521,
         1039.7758,
+        1059.7358,
         1059.7358,
         1059.7358,
         1059.7358,
@@ -14857,6 +15068,7 @@
         0.0036351,
         0.01555275,
         0.01919644,
+        -1e-08,
         -1e-08,
         -1e-08,
         -1e-08,
@@ -19136,7 +19348,7 @@
     },
     "bot_d": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-12-05 20:00",
+      "last_closed_bar": "2026-12-06 00:00",
       "cash_usd": 1002.6219,
       "fees_cum": 0.42,
       "units": {
@@ -19544,7 +19756,8 @@
         "2026-12-05 08:00",
         "2026-12-05 12:00",
         "2026-12-05 16:00",
-        "2026-12-05 20:00"
+        "2026-12-05 20:00",
+        "2026-12-06 00:00"
       ],
       "eq_curve": [
         1000.0,
@@ -19812,6 +20025,7 @@
         997.9592,
         998.4171,
         998.7519,
+        1002.6219,
         1002.6219,
         1002.6219,
         1002.6219,
@@ -20217,6 +20431,7 @@
         0.0,
         0.0,
         0.0,
+        0.0,
         0.0
       ],
       "trades": [
@@ -20408,8 +20623,8 @@
       "veto_count": 0,
       "gov_meta": {
         "version": 1,
-        "oos_brier_score": 0.1965,
-        "oos_expectancy_pct": -1.126,
+        "oos_brier_score": 0.1947,
+        "oos_expectancy_pct": -1.334,
         "train_samples": 2664,
         "purged_gap": 32,
         "reason": "Especificaci\u00f3n Rev. 1 inicializada con validaci\u00f3n cronol\u00f3gica purgada"
@@ -20418,33 +20633,33 @@
   },
   "telemetry": {
     "intraday": {
+      "4H": {
+        "sources": [
+          "KuCoin"
+        ],
+        "last_bar_utc": "2026-12-05T20:00:00Z",
+        "bars_min": 960
+      },
       "15m": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-12-05T22:15:00Z",
+        "last_bar_utc": "2026-12-06T03:15:00Z",
         "bars_min": 960
       },
       "1H": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-12-05T21:00:00Z",
+        "last_bar_utc": "2026-12-06T02:00:00Z",
         "bars_min": 400
-      },
-      "4H": {
-        "sources": [
-          "KuCoin"
-        ],
-        "last_bar_utc": "2026-12-05T16:00:00Z",
-        "bars_min": 960
       }
     },
     "bots_last_closed_bar": {
-      "bot_a": "2026-12-05 22:30",
-      "bot_b": "2026-12-05",
-      "bot_c": "2026-12-05 20:00",
-      "bot_d": "2026-12-05 20:00"
+      "bot_a": "2026-12-06 03:30",
+      "bot_b": "2026-12-06",
+      "bot_c": "2026-12-06 00:00",
+      "bot_d": "2026-12-06 00:00"
     },
     "fresh_15m": true
   },
