@@ -1,19 +1,19 @@
 {
   "schema_version": "v4_hybrid_3tier",
   "first_recorded_utc": "2026-11-24T15:51:45Z",
-  "last_sync_utc": "2026-12-06T21:00:24Z",
-  "execution_cycles": 15539,
+  "last_sync_utc": "2026-12-07T02:18:27Z",
+  "execution_cycles": 15848,
   "genesis_sha256": "bbaad57ab32ec46d425dbf9ea2e3c69293dc8aebec275a7ce705efb58b7857f3",
-  "chain_root_sha256": "817a0f1c779bbffc74583dc92e8049394c09b196d92d193285afa207cfb2cc99",
-  "total_certified_orders": 138,
+  "chain_root_sha256": "2cc570e8ece912d4444b58bd4156aab63843691cce4f98fdd1d4a367ba1b47d3",
+  "total_certified_orders": 140,
   "bots": {
     "bot_a": {
       "code": "BOT A",
       "timeframe": "Intrad\u00eda 15m / Filtro 1H & GMM",
       "inception_utc": "2026-11-14 23:15 UTC",
-      "final_usd": 996.07,
-      "net_pnl_usd": -3.93,
-      "total_orders": 68
+      "final_usd": 991.72,
+      "net_pnl_usd": -8.28,
+      "total_orders": 70
     },
     "bot_b": {
       "code": "BOT B",
@@ -3756,20 +3756,72 @@
       "prev_hash": "216d2a4ef30d081198c587522e74d63bb2792aff82e4de87cd4bf998ecadaeaf",
       "canonical_payload": "216d2a4ef30d081198c587522e74d63bb2792aff82e4de87cd4bf998ecadaeaf|JBZ-A-0138|bot_a|2026-12-06 20:45 UTC|LINK-USDT|BUY|23.811809|7.6209|7.6209|7.628",
       "sha256": "817a0f1c779bbffc74583dc92e8049394c09b196d92d193285afa207cfb2cc99"
+    },
+    {
+      "bot_id": "bot_a",
+      "bot_code": "BOT A",
+      "time_utc": "2026-12-06 22:35 UTC",
+      "ts_iso": "2026-12-06 22:35",
+      "coin": "LINK",
+      "instrument": "LINK-USDT",
+      "side_type": "SELL",
+      "action": "SALIDA STOP-LOSS ATR",
+      "units": 23.811809,
+      "price": 7.508,
+      "bar_low": 7.508,
+      "bar_high": 7.54,
+      "volume_rel": 1.0,
+      "notional_usd": 178.78,
+      "fee_usd": 0.215,
+      "realized_pnl_usd": -3.12,
+      "realized_pnl_pct": -1.72,
+      "telemetry": "Cierre Tiempo Real | Entrada=7.6209 | SL=7.5162 | Vol=1.00x",
+      "bot_inception_utc": "2026-11-14 23:15 UTC",
+      "bot_equity_ref_usd": 992.31,
+      "tx_id": "JBZ-A-0139",
+      "prev_hash": "817a0f1c779bbffc74583dc92e8049394c09b196d92d193285afa207cfb2cc99",
+      "canonical_payload": "817a0f1c779bbffc74583dc92e8049394c09b196d92d193285afa207cfb2cc99|JBZ-A-0139|bot_a|2026-12-06 22:35 UTC|LINK-USDT|SELL|23.811809|7.508|7.508|7.54",
+      "sha256": "5f9fe1d104dbcb3f2e69294ff66166754e40dfddea2f346131ef52c2338740e1"
+    },
+    {
+      "bot_id": "bot_a",
+      "bot_code": "BOT A",
+      "time_utc": "2026-12-06 22:37 UTC",
+      "ts_iso": "2026-12-06 22:37",
+      "coin": "XRP",
+      "instrument": "XRP-USDT",
+      "side_type": "SELL",
+      "action": "SALIDA STOP-LOSS ATR",
+      "units": 145.853005,
+      "price": 0.7652,
+      "bar_low": 0.7652,
+      "bar_high": 0.77042,
+      "volume_rel": 0.85,
+      "notional_usd": 111.61,
+      "fee_usd": 0.134,
+      "realized_pnl_usd": -2.83,
+      "realized_pnl_pct": -2.48,
+      "telemetry": "Cierre Tiempo Real | Entrada=0.78277 | SL=0.76566 | Vol=0.85x",
+      "bot_inception_utc": "2026-11-14 23:15 UTC",
+      "bot_equity_ref_usd": 991.72,
+      "tx_id": "JBZ-A-0140",
+      "prev_hash": "5f9fe1d104dbcb3f2e69294ff66166754e40dfddea2f346131ef52c2338740e1",
+      "canonical_payload": "5f9fe1d104dbcb3f2e69294ff66166754e40dfddea2f346131ef52c2338740e1|JBZ-A-0140|bot_a|2026-12-06 22:37 UTC|XRP-USDT|SELL|145.853005|0.7652|0.7652|0.77042",
+      "sha256": "2cc570e8ece912d4444b58bd4156aab63843691cce4f98fdd1d4a367ba1b47d3"
     }
   ],
   "portfolios": {
     "bot_a": {
-      "cash_usd": 701.6855,
+      "cash_usd": 991.722819,
       "units": {
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 145.8530046,
+        "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 23.81180918
+        "LINK": 0.0
       },
       "entry": {
         "BTC": 58164.6,
@@ -3786,10 +3838,10 @@
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.13700323,
+        "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 0.2177609
+        "LINK": 0.0
       },
       "partial_taken": {
         "BTC": false,
@@ -3806,32 +3858,32 @@
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.7855,
+        "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 7.628
+        "LINK": 0.0
       },
       "sl": {
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.76566478,
+        "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 7.51619101
+        "LINK": 0.0
       },
       "tp": {
         "BTC": 0.0,
         "ETH": 0.0,
         "SOL": 0.0,
         "BNB": 0.0,
-        "XRP": 0.80954339,
+        "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 7.78479233
+        "LINK": 0.0
       },
-      "fees_cum": 9.54203,
+      "fees_cum": 9.890493,
       "eq_curve": [
         1000.0,
         1005.2101,
@@ -5823,7 +5875,28 @@
         997.0485,
         996.8443,
         997.2478,
-        996.0682
+        995.986,
+        994.7558,
+        995.2972,
+        995.6321,
+        994.4248,
+        994.2751,
+        992.9642,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228,
+        991.7228
       ],
       "rets": [
         0.0052101,
@@ -7815,7 +7888,28 @@
         0.000732,
         -0.00020479,
         0.00040474,
-        -0.00118289
+        -0.00126527,
+        -0.00123514,
+        0.0005443,
+        0.00033648,
+        -0.00121257,
+        -0.00015053,
+        -0.0013184,
+        -0.00125018,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08,
+        2e-08
       ],
       "trades": [
         {
@@ -9309,10 +9403,50 @@
           "realized_pnl_usd": null,
           "realized_pnl_pct": null,
           "telemetry": "EMA9>21 | ATR=0.60% | ADX1H=21 | OBV=+0.01 | Vol=1.20x | Reg=ALTA_VOLATILIDAD"
+        },
+        {
+          "bot_id": "bot_a",
+          "bot_code": "BOT A",
+          "time_utc": "2026-12-06 22:35 UTC",
+          "ts_iso": "2026-12-06 22:35",
+          "coin": "LINK",
+          "instrument": "LINK-USDT",
+          "side_type": "SELL",
+          "action": "SALIDA STOP-LOSS ATR",
+          "units": 23.811809,
+          "price": 7.508,
+          "bar_low": 7.508,
+          "bar_high": 7.54,
+          "volume_rel": 1.0,
+          "notional_usd": 178.78,
+          "fee_usd": 0.215,
+          "realized_pnl_usd": -3.12,
+          "realized_pnl_pct": -1.72,
+          "telemetry": "Cierre Tiempo Real | Entrada=7.6209 | SL=7.5162 | Vol=1.00x"
+        },
+        {
+          "bot_id": "bot_a",
+          "bot_code": "BOT A",
+          "time_utc": "2026-12-06 22:37 UTC",
+          "ts_iso": "2026-12-06 22:37",
+          "coin": "XRP",
+          "instrument": "XRP-USDT",
+          "side_type": "SELL",
+          "action": "SALIDA STOP-LOSS ATR",
+          "units": 145.853005,
+          "price": 0.7652,
+          "bar_low": 0.7652,
+          "bar_high": 0.77042,
+          "volume_rel": 0.85,
+          "notional_usd": 111.61,
+          "fee_usd": 0.134,
+          "realized_pnl_usd": -2.83,
+          "realized_pnl_pct": -2.48,
+          "telemetry": "Cierre Tiempo Real | Entrada=0.78277 | SL=0.76566 | Vol=0.85x"
         }
       ],
-      "cur_day": "2026-12-06",
-      "day_anchor_eq": 996.5962,
+      "cur_day": "2026-12-07",
+      "day_anchor_eq": 991.7228,
       "circuit_halted_day": false,
       "dates": [
         "2026-11-14 23:15",
@@ -11305,10 +11439,31 @@
         "2026-12-06 20:15",
         "2026-12-06 20:30",
         "2026-12-06 20:45",
-        "2026-12-06 21:00"
+        "2026-12-06 21:00",
+        "2026-12-06 21:15",
+        "2026-12-06 21:30",
+        "2026-12-06 21:45",
+        "2026-12-06 22:00",
+        "2026-12-06 22:15",
+        "2026-12-06 22:30",
+        "2026-12-06 22:45",
+        "2026-12-06 23:00",
+        "2026-12-06 23:15",
+        "2026-12-06 23:30",
+        "2026-12-06 23:45",
+        "2026-12-07 00:00",
+        "2026-12-07 00:15",
+        "2026-12-07 00:30",
+        "2026-12-07 00:45",
+        "2026-12-07 01:00",
+        "2026-12-07 01:15",
+        "2026-12-07 01:30",
+        "2026-12-07 01:45",
+        "2026-12-07 02:00",
+        "2026-12-07 02:15"
       ],
       "inception_utc": "2026-11-14 23:15 UTC",
-      "last_closed_bar": "2026-12-06 21:00",
+      "last_closed_bar": "2026-12-07 02:15",
       "sl_cooldown_step": {
         "BTC": -1,
         "ETH": -1,
@@ -11319,11 +11474,11 @@
         "AVAX": -1,
         "LINK": 589
       },
-      "bar_step_a": 1010
+      "bar_step_a": 1031
     },
     "bot_b": {
       "inception_utc": "2026-05-28 00:00 UTC",
-      "last_closed_bar": "2026-12-06",
+      "last_closed_bar": "2026-12-07",
       "cash_usd": 1025.9898,
       "fees_cum": 16.6,
       "units": {
@@ -11569,7 +11724,8 @@
         "2026-12-03",
         "2026-12-04",
         "2026-12-05",
-        "2026-12-06"
+        "2026-12-06",
+        "2026-12-07"
       ],
       "eq_curve": [
         1000.0,
@@ -11711,6 +11867,7 @@
         1053.7724,
         1053.7724,
         1026.321,
+        1025.9898,
         1025.9898,
         1025.9898,
         1025.9898,
@@ -11950,6 +12107,7 @@
         -3e-08,
         -3e-08,
         -3e-08,
+        0.0,
         0.0,
         0.0,
         0.0,
@@ -14524,16 +14682,16 @@
         "AVAX": 0.0,
         "LINK": 0.0
       },
-      "dd_cooldown_rem": 11,
+      "dd_cooldown_rem": 10,
       "dd_recovery_active": false,
       "dd_anchor_eq": 1025.9898,
       "dd_post_halt_peak": 1025.9898,
-      "dd_bars_since_halt": 11
+      "dd_bars_since_halt": 12
     },
     "bot_c": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-12-06 20:00",
-      "bar_step": 340,
+      "last_closed_bar": "2026-12-07 00:00",
+      "bar_step": 341,
       "realized_cash_c": 1059.735792,
       "fees_cum": 19.894078,
       "units": {
@@ -14947,7 +15105,8 @@
         "2026-12-06 08:00",
         "2026-12-06 12:00",
         "2026-12-06 16:00",
-        "2026-12-06 20:00"
+        "2026-12-06 20:00",
+        "2026-12-07 00:00"
       ],
       "eq_curve": [
         1000.0,
@@ -15279,6 +15438,7 @@
         1020.1438,
         1023.8521,
         1039.7758,
+        1059.7358,
         1059.7358,
         1059.7358,
         1059.7358,
@@ -15622,6 +15782,7 @@
         0.0036351,
         0.01555275,
         0.01919644,
+        -1e-08,
         -1e-08,
         -1e-08,
         -1e-08,
@@ -19907,7 +20068,7 @@
     },
     "bot_d": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-12-06 20:00",
+      "last_closed_bar": "2026-12-07 00:00",
       "cash_usd": 1002.6219,
       "fees_cum": 0.42,
       "units": {
@@ -20321,7 +20482,8 @@
         "2026-12-06 08:00",
         "2026-12-06 12:00",
         "2026-12-06 16:00",
-        "2026-12-06 20:00"
+        "2026-12-06 20:00",
+        "2026-12-07 00:00"
       ],
       "eq_curve": [
         1000.0,
@@ -20589,6 +20751,7 @@
         997.9592,
         998.4171,
         998.7519,
+        1002.6219,
         1002.6219,
         1002.6219,
         1002.6219,
@@ -21006,6 +21169,7 @@
         0.0,
         0.0,
         0.0,
+        0.0,
         0.0
       ],
       "trades": [
@@ -21197,8 +21361,8 @@
       "veto_count": 0,
       "gov_meta": {
         "version": 1,
-        "oos_brier_score": 0.1909,
-        "oos_expectancy_pct": -1.128,
+        "oos_brier_score": 0.1918,
+        "oos_expectancy_pct": -1.133,
         "train_samples": 2664,
         "purged_gap": 32,
         "reason": "Especificaci\u00f3n Rev. 1 inicializada con validaci\u00f3n cronol\u00f3gica purgada"
@@ -21211,29 +21375,29 @@
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-12-06T20:00:00Z",
+        "last_bar_utc": "2026-12-07T01:00:00Z",
         "bars_min": 400
-      },
-      "4H": {
-        "sources": [
-          "KuCoin"
-        ],
-        "last_bar_utc": "2026-12-06T16:00:00Z",
-        "bars_min": 960
       },
       "15m": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-12-06T20:45:00Z",
+        "last_bar_utc": "2026-12-07T02:00:00Z",
+        "bars_min": 960
+      },
+      "4H": {
+        "sources": [
+          "KuCoin"
+        ],
+        "last_bar_utc": "2026-12-06T20:00:00Z",
         "bars_min": 960
       }
     },
     "bots_last_closed_bar": {
-      "bot_a": "2026-12-06 21:00",
-      "bot_b": "2026-12-06",
-      "bot_c": "2026-12-06 20:00",
-      "bot_d": "2026-12-06 20:00"
+      "bot_a": "2026-12-07 02:15",
+      "bot_b": "2026-12-07",
+      "bot_c": "2026-12-07 00:00",
+      "bot_d": "2026-12-07 00:00"
     },
     "fresh_15m": true
   },
