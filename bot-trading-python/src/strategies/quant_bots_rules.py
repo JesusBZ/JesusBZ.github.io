@@ -304,6 +304,41 @@ class BotAConfig:
 
 
 @dataclass(frozen=True)
+class BotCConfig:
+    fee_rate: float = 0.0005
+    max_gross_leverage: float = 0.70
+    sl_atr_mult: float = 2.85
+    tp_stop_ratio: float = 1.60
+    trail_activate_atr: float = 2.00
+    trail_dist_atr: float = 1.95
+    trail_floor_long: float = 1.004
+    trail_floor_short: float = 0.996
+    sl_cooldown_bars: int = 3
+    sl_cooldown_hours: int = 8
+
+
+def update_daily_equity_anchor(
+    pf_state: Dict[str, Any],
+    ts_utc: Any,
+    cur_eq: float,
+) -> float:
+    """Actualiza de forma causal el ancla diaria UTC (00:00 UTC) y retorna el rendimiento relativo del día."""
+    day_val = ts_utc.date() if hasattr(ts_utc, "date") else ts_utc
+    day_str = day_val.strftime("%Y-%m-%d") if hasattr(day_val, "strftime") else str(day_val)[:10]
+    prev_day = pf_state.get("cur_day")
+    prev_str = prev_day.strftime("%Y-%m-%d") if hasattr(prev_day, "strftime") else (str(prev_day)[:10] if prev_day is not None else "")
+    eq_val = max(1e-6, float(cur_eq))
+    if prev_str != day_str:
+        pf_state["cur_day"] = day_val
+        pf_state["day_anchor_eq"] = eq_val
+        pf_state["circuit_halted_day"] = False
+    elif float(pf_state.get("day_anchor_eq", 0.0) or 0.0) <= 0.0:
+        pf_state["day_anchor_eq"] = eq_val
+    anchor = max(float(pf_state.get("day_anchor_eq", eq_val)), 1e-6)
+    return (eq_val - anchor) / anchor
+
+
+@dataclass(frozen=True)
 class RiskGatekeeperConfig:
     base_risk_per_trade_pct: float = 0.0050
     daily_loss_limit_pct: float = -0.020
@@ -524,16 +559,12 @@ def step_bot_a_microtrading(
     bar_step_a = int(state.get("bar_step_a", 0)) + 1
     state["bar_step_a"] = bar_step_a
     prev_eq = state["eq_curve"][-1]
-    if state["cur_day"] != ts.date():
-        state["cur_day"] = ts.date()
-        state["day_anchor_eq"] = prev_eq
-        state["circuit_halted_day"] = False
+    daily_dd = update_daily_equity_anchor(state, ts, prev_eq)
 
     dd_guard_a = advance_drawdown_guard_state(
         state, state["eq_curve"], dd_limit=-0.085, cooldown_bars=96, lookback_bars=960,
         recovery_gain_pct=0.025, recovery_extra_loss_pct=-0.040,
     )
-    daily_dd = (prev_eq - state["day_anchor_eq"]) / max(state["day_anchor_eq"], 1e-6)
     if daily_dd <= cfg.daily_circuit_breaker_pct or state.get("circuit_halted_day") or dd_guard_a["halted"]:
         if daily_dd <= cfg.daily_circuit_breaker_pct:
             state["circuit_halted_day"] = True
@@ -1271,6 +1302,33 @@ def _label_gmm_components(raw_centers: np.ndarray, n_comp: int) -> Dict[int, str
     return comp_to_code
 
 
+_REGIME_CODE_ORDER = (
+    "TENDENCIA_ALCISTA",
+    "MERCADO_LATERAL",
+    "TENDENCIA_BAJISTA",
+    "ALTA_VOLATILIDAD",
+)
+
+
+def _calibrate_regime_probs_row(
+    post_vec: np.ndarray,
+    comp_to_code: Dict[int, str],
+    resolved_code: str,
+    hv_override: bool,
+) -> List[float]:
+    last_p = np.clip(post_vec, 0.0, 1.0)
+    last_p = last_p / max(float(np.sum(last_p)), 1e-12)
+    reg_raw = {k: 0.002 for k in _REGIME_CODE_ORDER}
+    for comp_i, code_str in comp_to_code.items():
+        if code_str in reg_raw:
+            reg_raw[code_str] += float(last_p[comp_i])
+    if hv_override and resolved_code == "ALTA_VOLATILIDAD":
+        max_other = max(v for k, v in reg_raw.items() if k != resolved_code)
+        reg_raw[resolved_code] = max(reg_raw[resolved_code], max_other * 1.25)
+    s_prob = sum(reg_raw.values()) or 1.0
+    return [float(reg_raw[k] / s_prob) for k in _REGIME_CODE_ORDER]
+
+
 def _resolve_regime_with_hysteresis(
     post_vec: np.ndarray,
     comp_to_code: Dict[int, str],
@@ -1344,6 +1402,7 @@ def detect_market_regimes_gmm(
     )
 
     codes_out: List[str] = ["MERCADO_LATERAL"] * n_rows
+    probs_rows: List[List[float]] = [[0.25, 0.45, 0.15, 0.15] for _ in range(n_rows)]
     prev_reg_code: Optional[str] = None
     if n_rows > 120:
         warmup = min(max(48, n_rows // 5), 120)
@@ -1354,6 +1413,9 @@ def detect_market_regimes_gmm(
                 codes_out[i] = "TENDENCIA_ALCISTA"
             elif float(f_trend.iloc[i]) < -0.01:
                 codes_out[i] = "TENDENCIA_BAJISTA"
+            w_row = {k: 0.05 for k in _REGIME_CODE_ORDER}
+            w_row[codes_out[i]] += 0.80
+            probs_rows[i] = [w_row[k] for k in _REGIME_CODE_ORDER]
             prev_reg_code = codes_out[i]
         step_refit = max(12, int(causal_refit_step))
         for k in range(warmup, fit_end, step_refit):
@@ -1367,8 +1429,11 @@ def detect_market_regimes_gmm(
             k_end = min(fit_end, k + step_refit)
             post_k = gmm_k.predict_proba(sc_k.transform(feat_mat[k:k_end]))
             for off, t_idx in enumerate(range(k, k_end)):
+                best_k = int(np.argmax(post_k[off]))
                 is_hv_t = float(cross_vol.iloc[t_idx]) >= max(0.025, 1.35 * float(cv_q75.iloc[t_idx]))
                 code_t = _resolve_regime_with_hysteresis(post_k[off], c2c_k, prev_reg_code, is_hv_t, hysteresis_margin)
+                hv_ov_t = is_hv_t and (c2c_k.get(best_k) != "ALTA_VOLATILIDAD")
+                probs_rows[t_idx] = _calibrate_regime_probs_row(post_k[off], c2c_k, code_t, hv_ov_t)
                 codes_out[t_idx] = code_t
                 prev_reg_code = code_t
 
@@ -1381,13 +1446,12 @@ def detect_market_regimes_gmm(
 
     start_tail = 0 if n_rows <= 120 else fit_end
     post_tail = gmm.predict_proba(scaler.transform(feat_mat[start_tail:]))
-    hv_override_last = False
     for off, i in enumerate(range(start_tail, n_rows)):
         best_c = int(np.argmax(post_tail[off]))
         is_hv = float(cross_vol.iloc[i]) >= max(0.025, 1.35 * float(cv_q75.iloc[i]))
         code_i = _resolve_regime_with_hysteresis(post_tail[off], comp_to_code, prev_reg_code, is_hv, hysteresis_margin)
-        if i == n_rows - 1:
-            hv_override_last = is_hv and (comp_to_code.get(best_c) != "ALTA_VOLATILIDAD")
+        hv_ov_i = is_hv and (comp_to_code.get(best_c) != "ALTA_VOLATILIDAD")
+        probs_rows[i] = _calibrate_regime_probs_row(post_tail[off], comp_to_code, code_i, hv_ov_i)
         codes_out[i] = code_i
         prev_reg_code = code_i
 
@@ -1398,17 +1462,8 @@ def detect_market_regimes_gmm(
         "ALTA_VOLATILIDAD": ("Alta Volatilidad", 0.50, 1.20),
     }
 
-    last_p = np.clip(post_tail[-1], 0.0, 1.0)
-    last_p = last_p / max(float(np.sum(last_p)), 1e-12)
-    reg_raw = {k: 0.002 for k in meta_map}
-    for comp_i, code_str in comp_to_code.items():
-        reg_raw[code_str] += float(last_p[comp_i])
     cur_code = codes_out[-1]
-    if hv_override_last and cur_code == "ALTA_VOLATILIDAD":
-        max_other = max(v for k, v in reg_raw.items() if k != cur_code)
-        reg_raw[cur_code] = max(reg_raw[cur_code], max_other * 1.25)
-    s_prob = sum(reg_raw.values()) or 1.0
-    reg_probs = {k: round(v / s_prob, 4) for k, v in reg_raw.items()}
+    reg_probs = {k: round(probs_rows[-1][idx_k], 4) for idx_k, k in enumerate(_REGIME_CODE_ORDER)}
     top_prob_code = max(reg_probs, key=lambda k: reg_probs[k])
     diff_p = round(1.0 - sum(reg_probs.values()), 4)
     reg_probs[top_prob_code] = round(reg_probs[top_prob_code] + diff_p, 4)
@@ -1424,6 +1479,7 @@ def detect_market_regimes_gmm(
             "cross_vol_pct": round(float(cross_vol.iloc[-1]) * 100.0, 2),
         },
         "regime_codes_series": pd.Series(codes_out, index=close_df.index),
+        "regime_probs_df": pd.DataFrame(probs_rows, index=close_df.index, columns=list(_REGIME_CODE_ORDER)),
     }
 
 
@@ -1546,18 +1602,18 @@ def fit_supervised_3class_ensemble(
     calcula Brier Skill Score frente a línea base marginal causal y reajusta el modelo vivo con el 100%
     de las muestras causales disponibles al cierre.
     """
-    X_arr = np.asarray(X_seq, dtype=float)
+    X_arr = np.asarray(X_seq, dtype=np.float32)
     yc_arr = np.clip(np.asarray(y_cls3_seq, dtype=int), 0, 2)
-    yr_arr = np.asarray(y_ret_seq, dtype=float)
+    yr_arr = np.asarray(y_ret_seq, dtype=np.float32)
     n_tot = len(X_arr)
     split_tr = max(36, int(n_tot * 0.74))
     gap = min(max(4, int(purge_samples)), max(4, (n_tot - split_tr) // 2))
     val_start = min(n_tot - 10, split_tr + gap) if n_tot >= 60 else split_tr
 
-    X_tr, yc_tr, yr_tr = X_arr[:split_tr], yc_arr[:split_tr], yr_arr[:split_tr]
-    X_val, yc_val, yr_val = X_arr[val_start:], yc_arr[val_start:], yr_arr[val_start:]
+    X_tr, yc_tr, yr_tr = X_arr[:split_tr].copy(), yc_arr[:split_tr].copy(), yr_arr[:split_tr].copy()
+    X_val, yc_val, yr_val = X_arr[val_start:].copy(), yc_arr[val_start:].copy(), yr_arr[val_start:].copy()
     if len(X_val) < 6:
-        X_val, yc_val, yr_val = X_tr[-12:], yc_tr[-12:], yr_tr[-12:]
+        X_val, yc_val, yr_val = X_tr[-12:].copy(), yc_tr[-12:].copy(), yr_tr[-12:].copy()
 
     oos_bundle = _fit_supervised_3class_models(X_tr, yc_tr, yr_tr, seed=seed)
     brier, oos_exp = _score_ensemble_oos(oos_bundle, X_val, yc_val, yr_val)
@@ -1569,15 +1625,16 @@ def fit_supervised_3class_ensemble(
     brier_skill = 1.0 - (brier / max(base_brier, 1e-8))
 
     full_models = (
-        _fit_supervised_3class_models(X_arr, yc_arr, yr_arr, seed=seed)
+        _fit_supervised_3class_models(X_arr.copy(), yc_arr.copy(), yr_arr.copy(), seed=seed)
         if len(X_arr) > len(X_tr)
         else oos_bundle
     )
+    del X_arr, X_tr
     bundle = {
         **full_models,
         "version": 1,
-        "train_samples": int(len(X_arr)),
-        "oos_train_samples": int(len(X_tr)),
+        "train_samples": int(n_tot),
+        "oos_train_samples": int(split_tr),
         "purged_gap": int(max(0, val_start - split_tr)),
         "val_samples": int(len(X_val)),
         "trained_bar": "",
@@ -1638,6 +1695,8 @@ def govern_champion_challenger(
     """Gobernanza Econométrica Walk-Forward OOS en igualdad de ventana de validación con ancla High-Water Mark."""
     ch = dict(challenger_bundle)
     val_data = ch.pop("_val_data", None)
+    if isinstance(ch.get("_oos_bundle"), dict):
+        ch["_oos_bundle"].pop("_val_data", None)
     ch["trained_bar"] = bar_tag
     if champion_bundle is None:
         ch["version"] = 1
@@ -1699,6 +1758,8 @@ def govern_champion_challenger(
 
     retained = dict(champion_bundle)
     retained.pop("_val_data", None)
+    if isinstance(retained.get("_oos_bundle"), dict):
+        retained["_oos_bundle"].pop("_val_data", None)
     retained.setdefault("best_oos_brier", round(best_brier, 4))
     retained.setdefault("best_oos_expectancy_pct", round(best_exp, 3))
     cur_ver = int(retained.get("version", 1))
@@ -1826,13 +1887,24 @@ def _compute_order_audit_seal(ord_item: Dict[str, Any], base_sha256: str) -> str
     return hashlib.sha256(seal_payload.encode("utf-8")).hexdigest()
 
 
+def _extract_tx_seq(tx_id: Any) -> Optional[int]:
+    s = str(tx_id or "").strip()
+    if "-" not in s:
+        return None
+    tail = s.rsplit("-", 1)[-1]
+    return int(tail) if tail.isdigit() else None
+
+
 def sign_orders_sha256_chain(
     trades_chrono: List[Dict[str, Any]],
     genesis_hash: str = GENESIS_HASH,
+    start_seq: Optional[int] = None,
 ) -> Tuple[List[Dict[str, Any]], str]:
     """Encadena y firma criptográficamente todas las órdenes cronológicas en SHA-256 con validación OHLC estricta y sello de PnL/SL/TP."""
     prev_h = genesis_hash
-    for seq_i, tr in enumerate(trades_chrono, start=1):
+    base_seq = 1 if start_seq is None else max(1, int(start_seq))
+    for offset, tr in enumerate(trades_chrono):
+        seq_i = base_seq + offset
         tx_id = f"JBZ-{tr['bot_id'][-1].upper()}-{seq_i:04d}"
         px_f, lo_f, hi_f = _validate_and_format_ohlc_bounds(float(tr["price"]), float(tr["bar_low"]), float(tr["bar_high"]))
         tr["price"] = px_f
@@ -1856,6 +1928,7 @@ def append_orders_sha256_chain(
     existing_chrono: List[Dict[str, Any]],
     new_trades: List[Dict[str, Any]],
     genesis_hash: str = GENESIS_HASH,
+    start_seq: Optional[int] = None,
 ) -> Tuple[List[Dict[str, Any]], str]:
     """
     Extiende en complejidad O(K) de forma estrictamente aditiva (append-only) una cadena SHA-256
@@ -1865,7 +1938,13 @@ def append_orders_sha256_chain(
     if not new_trades:
         return list(existing_chrono), prev_h
     chain = list(existing_chrono)
-    next_seq = len(chain) + 1
+    if start_seq is not None:
+        next_seq = max(1, int(start_seq))
+    elif existing_chrono:
+        last_seq = _extract_tx_seq(existing_chrono[-1].get("tx_id"))
+        next_seq = (last_seq + 1) if last_seq is not None else (len(chain) + 1)
+    else:
+        next_seq = 1
     for offset, raw_tr in enumerate(new_trades):
         tr = dict(raw_tr)
         seq_i = next_seq + offset
@@ -1887,6 +1966,21 @@ def append_orders_sha256_chain(
         chain.append(tr)
         prev_h = digest
     return chain, prev_h
+
+
+def rollup_orders_sha256_window(
+    orders_chrono: List[Dict[str, Any]],
+    max_len: int = 1600,
+    keep_last: int = 1200,
+    default_anchor: str = GENESIS_HASH,
+) -> Tuple[List[Dict[str, Any]], str]:
+    """Mantiene una ventana deslizante inmutable sin re-firmar órdenes, preservando el hash ancla de verificación."""
+    if len(orders_chrono) > max(1, int(max_len)) and int(keep_last) > 0:
+        tail = list(orders_chrono[-int(keep_last):])
+        anchor = str(tail[0].get("prev_hash") or default_anchor)
+        return tail, anchor
+    anchor = str(orders_chrono[0].get("prev_hash") or default_anchor) if orders_chrono else str(default_anchor)
+    return list(orders_chrono), anchor
 
 
 def step_realtime_spot_protections(
@@ -2060,10 +2154,11 @@ def step_realtime_futures_protections(
     now_time_utc: str,
     now_ts_iso: str,
     fee_rate: float,
+    cfg_c: BotCConfig = BotCConfig(),
 ) -> List[Dict[str, Any]]:
     """
     Evalúa en tiempo real las cotizaciones perpetuas SWAP de BOT C (LONG y SHORT)
-    frente a sus niveles de SL, TP y Trailing ATR, grabando cierres inmediatos.
+    frente a sus niveles de SL, TP y Trailing ATR unificados vía BotCConfig, grabando cierres inmediatos.
     """
     emitted: List[Dict[str, Any]] = []
     units_c = pf_c["units"]
@@ -2100,7 +2195,7 @@ def step_realtime_futures_protections(
                 pf_c["fees_cum"] = float(pf_c["fees_cum"]) + fee_close
                 pnl_u = round(pnl_close - fee_close - ent_f, 2)
                 pnl_p = round((((px_exec / max(ep, 1e-8)) - 1.0) * 100.0) - (2.0 * fee_rate * 100.0), 2)
-                lbl = "TOMA DE BENEFICIO SWAP ATR" if hit_tp else ("SALIDA TRAILING SWAP ATR" if px_exec > ep else "CORTE STOP-LOSS SWAP (2.85x ATR)")
+                lbl = "TOMA DE BENEFICIO SWAP ATR" if hit_tp else ("SALIDA TRAILING SWAP ATR" if px_exec > ep else f"CORTE STOP-LOSS SWAP ({cfg_c.sl_atr_mult:.2f}x ATR)")
                 tr_out = {
                     "bot_id": "bot_c", "bot_code": "BOT C",
                     "time_utc": now_time_utc, "ts_iso": now_ts_iso,
@@ -2114,10 +2209,10 @@ def step_realtime_futures_protections(
                 pf_c["trades"].append(tr_out)
                 emitted.append(tr_out)
                 if hit_sl and not hit_tp and px_exec <= ep:
-                    pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + 3
+                    pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + cfg_c.sl_cooldown_bars
                     try:
                         pf_c.setdefault("sl_cooldown_until", {})[c] = {
-                            "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=8)).strftime("%Y-%m-%d %H:%M"),
+                            "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=cfg_c.sl_cooldown_hours)).strftime("%Y-%m-%d %H:%M"),
                             "dir": 1,
                         }
                     except Exception:
@@ -2129,8 +2224,8 @@ def step_realtime_futures_protections(
                 entry_fee_c[c] = 0.0
             else:
                 peak_c[c] = max(float(peak_c.get(c, ep)), px)
-                if peak_c[c] >= ep + 2.40 * atr_v:
-                    cand_sl = max(sl_v, ep * 1.004, peak_c[c] - 1.85 * atr_v)
+                if peak_c[c] >= ep + cfg_c.trail_activate_atr * atr_v:
+                    cand_sl = max(sl_v, ep * cfg_c.trail_floor_long, peak_c[c] - cfg_c.trail_dist_atr * atr_v)
                     if cand_sl < px * 0.998:
                         sl_c[c] = cand_sl
         else:
@@ -2145,7 +2240,7 @@ def step_realtime_futures_protections(
                 pf_c["fees_cum"] = float(pf_c["fees_cum"]) + fee_close
                 pnl_u = round(pnl_close - fee_close - ent_f, 2)
                 pnl_p = round(((-1.0 * ((px_exec / max(ep, 1e-8)) - 1.0)) * 100.0) - (2.0 * fee_rate * 100.0), 2)
-                lbl = "TOMA BENEFICIO SHORT SWAP" if hit_tp_s else ("SALIDA TRAILING SHORT ATR" if px_exec < ep else "CORTE STOP-LOSS SHORT (2.85x ATR)")
+                lbl = "TOMA BENEFICIO SHORT SWAP" if hit_tp_s else ("SALIDA TRAILING SHORT ATR" if px_exec < ep else f"CORTE STOP-LOSS SHORT ({cfg_c.sl_atr_mult:.2f}x ATR)")
                 tr_out = {
                     "bot_id": "bot_c", "bot_code": "BOT C",
                     "time_utc": now_time_utc, "ts_iso": now_ts_iso,
@@ -2159,10 +2254,10 @@ def step_realtime_futures_protections(
                 pf_c["trades"].append(tr_out)
                 emitted.append(tr_out)
                 if hit_sl_s and not hit_tp_s and px_exec >= ep:
-                    pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + 3
+                    pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + cfg_c.sl_cooldown_bars
                     try:
                         pf_c.setdefault("sl_cooldown_until", {})[c] = {
-                            "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=8)).strftime("%Y-%m-%d %H:%M"),
+                            "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=cfg_c.sl_cooldown_hours)).strftime("%Y-%m-%d %H:%M"),
                             "dir": -1,
                         }
                     except Exception:
@@ -2175,8 +2270,8 @@ def step_realtime_futures_protections(
             else:
                 cur_pk = float(peak_c.get(c, ep))
                 peak_c[c] = min(cur_pk, px) if cur_pk > 0.0 else px
-                if peak_c[c] <= ep - 2.40 * atr_v:
-                    cand_sl = min(sl_v if sl_v > 0.0 else ep * 1.10, ep * 0.996, peak_c[c] + 1.85 * atr_v)
+                if peak_c[c] <= ep - cfg_c.trail_activate_atr * atr_v:
+                    cand_sl = min(sl_v if sl_v > 0.0 else ep * 1.10, ep * cfg_c.trail_floor_short, peak_c[c] + cfg_c.trail_dist_atr * atr_v)
                     if cand_sl > px * 1.002:
                         sl_c[c] = cand_sl
 

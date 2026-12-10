@@ -8,16 +8,20 @@ Suite de Pruebas Automatizadas de las Reglas Cuantitativas y Ciberseguridad (30 
   - Integridad criptográfica SHA-256 y detección ante alteraciones + contrato RFC-8259 de JSON
   - Servidor HTTP blindado (/health GET/HEAD, CORS estricto, compresión GZIP, bóveda Zero-Trust y firewall POST /api/contact)
 """
+import gc
 import gzip
 import hashlib
 import json
 import os
 import pathlib
 import sys
+import tempfile
 import time
+import tracemalloc
 import unittest
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import numpy as np
@@ -30,6 +34,7 @@ if str(BOT_DIR) not in sys.path:
 from src.strategies.quant_bots_rules import (  # noqa: E402
     GENESIS_HASH,
     BotAConfig,
+    BotCConfig,
     RiskGatekeeperConfig,
     advance_drawdown_guard_state,
     append_orders_sha256_chain,
@@ -57,12 +62,14 @@ from src.strategies.quant_bots_rules import (  # noqa: E402
     govern_champion_challenger,
     init_bot_a_state,
     predict_supervised_3class_ensemble,
+    rollup_orders_sha256_window,
     sign_orders_sha256_chain,
     step_bot_a_microtrading,
     step_bot_b_daily,
     step_bot_c_futures,
     step_realtime_futures_protections,
     step_realtime_spot_protections,
+    update_daily_equity_anchor,
     verify_orders_sha256_chain,
 )
 
@@ -1871,6 +1878,425 @@ class TestQuantBotsRules(unittest.TestCase):
             advance_drawdown_guard_state(pf_perf, eq_big, dd_limit=-0.085, lookback_bars=540)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self.assertLess(elapsed_ms, 150.0)
+
+    def test_49_sha256_immutable_checkpoint_rollup_preserves_tx_ids_and_verifies(self) -> None:
+        base_orders = [
+            {
+                "bot_id": "bot_a",
+                "bot_code": "BOT A",
+                "time_utc": f"2026-12-01 {(i // 4):02d}:{(i % 4) * 15:02d} UTC",
+                "ts_iso": f"2026-12-01 {(i // 4):02d}:{(i % 4) * 15:02d}",
+                "coin": "BTC",
+                "instrument": "BTC-USDT",
+                "side_type": "BUY",
+                "units": 0.01,
+                "price": 100.0 + i,
+                "bar_low": 99.0 + i,
+                "bar_high": 101.0 + i,
+                "notional_usd": round((100.0 + i) * 0.01, 2),
+                "fee_usd": 0.0012,
+                "realized_pnl_usd": None,
+                "realized_pnl_pct": None,
+            }
+            for i in range(20)
+        ]
+        signed_20, root_20 = sign_orders_sha256_chain(base_orders, GENESIS_HASH)
+        ok_init, v_h0, v_b0, errs0 = verify_orders_sha256_chain(signed_20, GENESIS_HASH, root_20)
+        self.assertTrue(ok_init, errs0)
+        self.assertEqual((v_h0, v_b0), (20, 20))
+
+        rolled_10, anchor_hash = rollup_orders_sha256_window(
+            signed_20, max_len=15, keep_last=10, default_anchor=GENESIS_HASH
+        )
+        self.assertEqual(len(rolled_10), 10)
+        self.assertEqual(rolled_10[0]["tx_id"], "JBZ-A-0011")
+        self.assertEqual(rolled_10[-1]["tx_id"], "JBZ-A-0020")
+        self.assertEqual(anchor_hash, signed_20[10]["prev_hash"])
+        for orig_o, kept_o in zip(signed_20[10:], rolled_10):
+            self.assertEqual(kept_o["tx_id"], orig_o["tx_id"])
+            self.assertEqual(kept_o["sha256"], orig_o["sha256"])
+
+        extra_3 = [
+            {
+                "bot_id": "bot_c",
+                "bot_code": "BOT C",
+                "time_utc": f"2026-12-02 0{k}:00 UTC",
+                "ts_iso": f"2026-12-02 0{k}:00",
+                "coin": "SOL",
+                "instrument": "SOL-USDT-SWAP",
+                "side_type": "SHORT",
+                "units": 2.0,
+                "price": 60.0 + k,
+                "bar_low": 59.0 + k,
+                "bar_high": 61.0 + k,
+                "notional_usd": round((60.0 + k) * 2.0, 2),
+                "fee_usd": 0.06,
+                "realized_pnl_usd": None,
+                "realized_pnl_pct": None,
+            }
+            for k in range(3)
+        ]
+        extended, root_ext = append_orders_sha256_chain(rolled_10, extra_3, anchor_hash)
+        self.assertEqual([o["tx_id"] for o in extended[-3:]], ["JBZ-C-0021", "JBZ-C-0022", "JBZ-C-0023"])
+        ok_ext, v_h1, v_b1, errs1 = verify_orders_sha256_chain(extended, anchor_hash, root_ext)
+        self.assertTrue(ok_ext, errs1)
+        self.assertEqual((v_h1, v_b1), (13, 13))
+
+    def test_50_http_health_zero_disk_reads_and_single_buffer_gzip_cache(self) -> None:
+        from main import _atomic_write_json, start_suite_http_server
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = pathlib.Path(tmpdir)
+            ledger_obj = {
+                "schema_version": "v4_hybrid_3tier",
+                "last_sync_utc": "2026-12-10T18:00:00Z",
+                "execution_cycles": 42,
+                "chain_root_sha256": "abc123def456",
+                "total_certified_orders": 163,
+                "cumulative_certified_orders": 163,
+                "telemetry": {"fresh_15m": True},
+                "last_cycle_error": "",
+            }
+            suite_obj = {
+                "algo_bots": {bk: {"cash_usd": 1000.0, "dates": [f"2026-12-{1 + (i % 28):02d}" for i in range(60)]} for bk in ("bot_a", "bot_b", "bot_c", "bot_d")},
+                "ledger_chain": {"total_certified_orders": 163, "orders": [{"tx_id": f"JBZ-A-{i:04d}", "coin": "BTC"} for i in range(1, 51)]},
+            }
+            _atomic_write_json(tmp_path / "bot_state_ledger.json", ledger_obj)
+            _atomic_write_json(tmp_path / "quant_crypto_suite.json", suite_obj)
+
+            httpd = start_suite_http_server(tmp_path, host="127.0.0.1", port=0)
+            port = httpd.server_address[1]
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as r0:
+                    self.assertEqual(r0.status, 200)
+                    h0 = json.loads(r0.read().decode("utf-8"))
+                    self.assertEqual(h0["execution_cycles"], 42)
+                    self.assertEqual(h0["cumulative_certified_orders"], 163)
+
+                disk_reads = 0
+                orig_read_text = pathlib.Path.read_text
+                orig_read_bytes = pathlib.Path.read_bytes
+
+                def _spy_read_text(self_p, *a, **kw):
+                    nonlocal disk_reads
+                    disk_reads += 1
+                    return orig_read_text(self_p, *a, **kw)
+
+                def _spy_read_bytes(self_p, *a, **kw):
+                    nonlocal disk_reads
+                    disk_reads += 1
+                    return orig_read_bytes(self_p, *a, **kw)
+
+                with patch.object(pathlib.Path, "read_text", _spy_read_text), patch.object(pathlib.Path, "read_bytes", _spy_read_bytes):
+                    for _ in range(4):
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as rg:
+                            self.assertEqual(rg.status, 200)
+                            hg = json.loads(rg.read().decode("utf-8"))
+                            self.assertEqual(hg["chain_root_sha256"], "abc123def456")
+                        req_h = urllib.request.Request(f"http://127.0.0.1:{port}/health", method="HEAD")
+                        with urllib.request.urlopen(req_h, timeout=5) as rh:
+                            self.assertEqual(rh.status, 200)
+                self.assertEqual(disk_reads, 0)
+
+                gz_req = urllib.request.Request(f"http://127.0.0.1:{port}/api/suite", headers={"Accept-Encoding": "gzip"})
+                with urllib.request.urlopen(gz_req, timeout=5) as r_gz:
+                    self.assertEqual(r_gz.status, 200)
+                    self.assertEqual(r_gz.headers.get("Content-Encoding"), "gzip")
+                    gz_bytes = r_gz.read()
+                    raw_from_gz = gzip.decompress(gz_bytes)
+                    self.assertLess(len(gz_bytes), 0.35 * len(raw_from_gz))
+
+                plain_req = urllib.request.Request(f"http://127.0.0.1:{port}/api/suite", headers={"Accept-Encoding": "identity"})
+                with urllib.request.urlopen(plain_req, timeout=5) as r_pl:
+                    self.assertEqual(r_pl.status, 200)
+                    self.assertIsNone(r_pl.headers.get("Content-Encoding"))
+                    plain_bytes = r_pl.read()
+                    self.assertEqual(json.loads(plain_bytes.decode("utf-8")), json.loads(raw_from_gz.decode("utf-8")))
+
+                head_plain = urllib.request.Request(f"http://127.0.0.1:{port}/api/suite", method="HEAD", headers={"Accept-Encoding": "identity"})
+                with urllib.request.urlopen(head_plain, timeout=5) as r_hp:
+                    self.assertEqual(r_hp.status, 200)
+                    self.assertEqual(int(r_hp.headers.get("Content-Length", "0")), len(plain_bytes))
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+    def test_51_bot_c_trailing_stop_never_crosses_close_and_unified_config(self) -> None:
+        from main import _step_bot_c_closed_bar
+
+        cfg_c = BotCConfig()
+        self.assertAlmostEqual(cfg_c.sl_atr_mult, 2.85)
+        self.assertAlmostEqual(cfg_c.tp_stop_ratio, 1.60)
+        self.assertAlmostEqual(cfg_c.trail_activate_atr, 2.00)
+        self.assertAlmostEqual(cfg_c.trail_dist_atr, 1.95)
+        self.assertAlmostEqual(cfg_c.trail_floor_long, 1.004)
+        self.assertAlmostEqual(cfg_c.trail_floor_short, 0.996)
+
+        idx = pd.date_range("2026-12-01 00:00", periods=4, freq="4h")
+        coins = ["BTC"]
+        close_df = pd.DataFrame({"BTC": [100.0, 100.0, 100.30, 100.30]}, index=idx)
+        open_df = pd.DataFrame({"BTC": [100.0, 100.0, 100.0, 100.30]}, index=idx)
+        low_df = pd.DataFrame({"BTC": [99.5, 99.6, 99.8, 99.9]}, index=idx)
+        high_df = pd.DataFrame({"BTC": [100.5, 100.4, 105.20, 100.6]}, index=idx)
+        atr_df = pd.DataFrame({"BTC": [2.0, 2.0, 2.0, 2.0]}, index=idx)
+        vrel_df = pd.DataFrame({"BTC": [1.2, 1.2, 1.2, 1.2]}, index=idx)
+        r24_bull = pd.DataFrame({"BTC": [6.0, 6.0, 6.0, 6.0]}, index=idx)
+        mh_bull = pd.DataFrame({"BTC": [0.4, 0.4, 0.4, 0.4]}, index=idx)
+        e21_bull = pd.DataFrame({"BTC": [99.0, 99.0, 99.0, 99.0]}, index=idx)
+        e55_bull = pd.DataFrame({"BTC": [95.0, 95.0, 95.0, 95.0]}, index=idx)
+        adx_df = pd.DataFrame({"BTC": [28.0, 28.0, 28.0, 28.0]}, index=idx)
+        pdi_bull = pd.DataFrame({"BTC": [32.0, 32.0, 32.0, 32.0]}, index=idx)
+        mdi_bull = pd.DataFrame({"BTC": [12.0, 12.0, 12.0, 12.0]}, index=idx)
+        pb_bull = pd.DataFrame({"BTC": [0.68, 0.68, 0.68, 0.68]}, index=idx)
+
+        pf_c: dict = {
+            "bar_step": 2,
+            "realized_cash_c": 1000.0,
+            "fees_cum": 0.0,
+            "units": {"BTC": 1.0},
+            "entry": {"BTC": 100.0},
+            "entry_fee": {"BTC": 0.05},
+            "sl": {"BTC": 94.3},
+            "tp": {"BTC": 109.12},
+            "peak": {"BTC": 100.0},
+            "dates": [idx[1].strftime("%Y-%m-%d %H:%M")],
+            "eq_curve": [1000.0],
+            "rets": [],
+            "trades": [],
+        }
+        _step_bot_c_closed_bar(
+            pf_c, 2, coins, close_df, low_df, high_df,
+            e21_bull, e55_bull, r24_bull, mh_bull, pb_bull,
+            adx_df, pdi_bull, mdi_bull, atr_df, vrel_df, np.array([0.0]),
+            open_4h=open_df, cfg_c=cfg_c,
+        )
+        self.assertGreater(pf_c["units"]["BTC"], 0.0)
+        self.assertGreater(pf_c["sl"]["BTC"], 94.3)
+        self.assertLessEqual(pf_c["sl"]["BTC"], close_df.loc[idx[2], "BTC"] * 0.998 + 1e-12)
+
+        em_rt = step_realtime_futures_protections(
+            pf_c, coins, {"BTC": 100.30}, {"BTC": 100.10}, {"BTC": 100.40},
+            {"BTC": 2.0}, {"BTC": 1.2}, "2026-12-01 08:30 UTC", "2026-12-01 08:30",
+            0.0005, cfg_c=cfg_c,
+        )
+        self.assertEqual(em_rt, [])
+        self.assertGreater(pf_c["units"]["BTC"], 0.0)
+
+        close_s = pd.DataFrame({"BTC": [100.0, 100.0, 99.70, 99.70]}, index=idx)
+        low_s = pd.DataFrame({"BTC": [99.5, 99.6, 94.80, 99.4]}, index=idx)
+        high_s = pd.DataFrame({"BTC": [100.5, 100.4, 100.2, 100.1]}, index=idx)
+        e21_bear = pd.DataFrame({"BTC": [101.0, 101.0, 101.0, 101.0]}, index=idx)
+        e55_bear = pd.DataFrame({"BTC": [105.0, 105.0, 105.0, 105.0]}, index=idx)
+        r24_bear = pd.DataFrame({"BTC": [-6.0, -6.0, -6.0, -6.0]}, index=idx)
+        mh_bear = pd.DataFrame({"BTC": [-0.4, -0.4, -0.4, -0.4]}, index=idx)
+        pb_bear = pd.DataFrame({"BTC": [0.32, 0.32, 0.32, 0.32]}, index=idx)
+        pf_cs: dict = {
+            "bar_step": 2,
+            "realized_cash_c": 1000.0,
+            "fees_cum": 0.0,
+            "units": {"BTC": -1.0},
+            "entry": {"BTC": 100.0},
+            "entry_fee": {"BTC": 0.05},
+            "sl": {"BTC": 105.7},
+            "tp": {"BTC": 90.88},
+            "peak": {"BTC": 100.0},
+            "dates": [idx[1].strftime("%Y-%m-%d %H:%M")],
+            "eq_curve": [1000.0],
+            "rets": [],
+            "trades": [],
+        }
+        _step_bot_c_closed_bar(
+            pf_cs, 2, coins, close_s, low_s, high_s,
+            e21_bear, e55_bear, r24_bear, mh_bear, pb_bear,
+            adx_df, mdi_bull, pdi_bull, atr_df, vrel_df, np.array([0.0]),
+            regime_series_4h=pd.Series(["TENDENCIA_BAJISTA"] * 4, index=idx),
+            open_4h=open_df, cfg_c=cfg_c,
+        )
+        self.assertLess(pf_cs["units"]["BTC"], 0.0)
+        self.assertLess(pf_cs["sl"]["BTC"], 105.7)
+        self.assertGreaterEqual(pf_cs["sl"]["BTC"], close_s.loc[idx[2], "BTC"] * 1.002 - 1e-12)
+
+        em_rts = step_realtime_futures_protections(
+            pf_cs, coins, {"BTC": 99.70}, {"BTC": 99.50}, {"BTC": 99.90},
+            {"BTC": 2.0}, {"BTC": 1.2}, "2026-12-01 08:30 UTC", "2026-12-01 08:30",
+            0.0005, cfg_c=cfg_c,
+        )
+        self.assertEqual(em_rts, [])
+        self.assertLess(pf_cs["units"]["BTC"], 0.0)
+
+    def test_52_utc_daily_loss_limit_across_all_bots_and_pure_realized_summary(self) -> None:
+        from main import _step_bot_c_closed_bar, _step_bot_d_closed_bar, summarize_bot_trades
+
+        pf_u: dict = {"eq_curve": [1000.0]}
+        dd0 = update_daily_equity_anchor(pf_u, pd.Timestamp("2026-12-10 04:00"), 1000.0)
+        self.assertAlmostEqual(dd0, 0.0)
+
+        dd1 = update_daily_equity_anchor(pf_u, pd.Timestamp("2026-12-10 08:00"), 989.0)
+        self.assertAlmostEqual(dd1, -0.011, places=4)
+        pf_u["eq_curve"].append(989.0)
+        g1 = evaluate_risk_gatekeeper(pf_u["eq_curve"], pf_u["day_anchor_eq"], 0.1, 0.8)
+        self.assertTrue(g1["approved"])
+
+        eq2 = 989.0 * 0.989  # ~ -2.1879% acumulado en el mismo día UTC
+        dd2 = update_daily_equity_anchor(pf_u, pd.Timestamp("2026-12-10 12:00"), eq2)
+        self.assertLess(dd2, -0.020)
+        pf_u["eq_curve"].append(eq2)
+        g2 = evaluate_risk_gatekeeper(pf_u["eq_curve"], pf_u["day_anchor_eq"], 0.1, 0.8)
+        self.assertFalse(g2["approved"])
+        self.assertEqual(g2["veto_code"], "DAILY_LOSS_LIMIT")
+
+        dd_next = update_daily_equity_anchor(pf_u, pd.Timestamp("2026-12-11 00:00"), eq2)
+        self.assertAlmostEqual(dd_next, 0.0)
+        self.assertFalse(pf_u["circuit_halted_day"])
+
+        idx = pd.date_range("2026-12-10 00:00", periods=4, freq="4h")
+        coins = ["BTC", "ETH"]
+        c4 = pd.DataFrame({"BTC": [100.0] * 4, "ETH": [50.0] * 4}, index=idx)
+        e21 = pd.DataFrame({"BTC": [101.0] * 4, "ETH": [50.5] * 4}, index=idx)
+        e55 = pd.DataFrame({"BTC": [98.0] * 4, "ETH": [49.0] * 4}, index=idx)
+        pos = pd.DataFrame({"BTC": [2.0] * 4, "ETH": [2.0] * 4}, index=idx)
+        adx = pd.DataFrame({"BTC": [28.0] * 4, "ETH": [28.0] * 4}, index=idx)
+        mdi = pd.DataFrame({"BTC": [10.0] * 4, "ETH": [10.0] * 4}, index=idx)
+        pb = pd.DataFrame({"BTC": [0.72] * 4, "ETH": [0.72] * 4}, index=idx)
+        pf_c_halt: dict = {
+            "bar_step": 1, "cur_day": pd.Timestamp("2026-12-10").date(), "day_anchor_eq": 1000.0,
+            "realized_cash_c": 978.0, "fees_cum": 0.0,
+            "units": {"BTC": 0.0, "ETH": 0.0}, "entry": {"BTC": 0.0, "ETH": 0.0},
+            "sl": {"BTC": 0.0, "ETH": 0.0}, "tp": {"BTC": 0.0, "ETH": 0.0},
+            "dates": [idx[1].strftime("%Y-%m-%d %H:%M")], "eq_curve": [1000.0, 978.0], "rets": [-0.022], "trades": [],
+        }
+        em_c = _step_bot_c_closed_bar(
+            pf_c_halt, 2, coins, c4, c4 * 0.99, c4 * 1.01,
+            e21, e55, pos, pos * 0.3, pb, adx, adx, mdi, pos * 0.5, pos, np.array([0.0, 0.0]),
+        )
+        self.assertEqual(em_c, [])
+        self.assertTrue(pf_c_halt["circuit_halted_day"])
+
+        closed = [
+            {"side_type": "BUY", "realized_pnl_pct": None, "realized_pnl_usd": None},
+            {"side_type": "SELL", "realized_pnl_pct": 2.40, "realized_pnl_usd": 4.80},
+            {"side_type": "SELL", "realized_pnl_pct": -1.20, "realized_pnl_usd": -2.40},
+        ]
+        s_neg = summarize_bot_trades(
+            closed,
+            [{"coin": "BTC", "notional_usd": 500.0, "unrealized_pnl_usd": -150.0, "unrealized_pnl_pct": -30.0}],
+            np.array([-0.02, 0.01]),
+        )
+        s_pos = summarize_bot_trades(
+            closed,
+            [{"coin": "BTC", "notional_usd": 500.0, "unrealized_pnl_usd": 250.0, "unrealized_pnl_pct": 50.0}],
+            np.array([-0.02, 0.01]),
+        )
+        for key in ("win_rate_pct", "profit_factor", "avg_win_pct", "avg_loss_pct", "expectancy_pct"):
+            self.assertEqual(s_neg[key], s_pos[key])
+        self.assertEqual(s_neg["closed_orders"], 2)
+        self.assertAlmostEqual(s_neg["open_unrealized_pnl_usd"], -150.0)
+        self.assertAlmostEqual(s_pos["open_unrealized_pnl_usd"], 250.0)
+
+        s_empty = summarize_bot_trades(
+            [{"side_type": "BUY", "realized_pnl_pct": None, "realized_pnl_usd": None}],
+            [{"coin": "SOL", "notional_usd": 150.0, "unrealized_pnl_usd": 12.0, "unrealized_pnl_pct": 8.0}],
+            np.array([0.05, 0.04, 0.03]),
+        )
+        self.assertEqual(s_empty["closed_orders"], 0)
+        self.assertEqual(s_empty["profit_factor"], 0.0)
+        self.assertEqual(s_empty["win_rate_pct"], 0.0)
+
+    def test_53_render_512mb_memory_ceiling_no_leak_across_intraday_cycles(self) -> None:
+        import main as bot_main
+
+        coins = ["BTC", "ETH", "SOL", "BNB"]
+        fixed_now = datetime(2026, 12, 10, 14, 22, 0, tzinfo=timezone.utc)
+
+        def _make_ohlcv_grid(n_rows: int, freq: str, seed_off: int) -> dict:
+            idx = pd.date_range(end=pd.Timestamp("2026-12-10 14:15"), periods=n_rows, freq=freq)
+            out = {}
+            for k, c in enumerate(coins):
+                df = _sample_ohlcv(n=n_rows, drift=0.0005, seed=90 + k + seed_off).copy()
+                df.index = idx
+                out[c] = df
+            return out
+
+        candles_15m = _make_ohlcv_grid(260, "15min", 0)
+        candles_1h = _make_ohlcv_grid(240, "1h", 10)
+        candles_4h = _make_ohlcv_grid(320, "4h", 20)
+        candles_1d = _make_ohlcv_grid(275, "1D", 30)
+
+        close_5y = pd.DataFrame({c: candles_1d[c]["close"] for c in coins})
+        high_5y = pd.DataFrame({c: candles_1d[c]["high"] for c in coins})
+        low_5y = pd.DataFrame({c: candles_1d[c]["low"] for c in coins})
+
+        snap = {
+            c: {
+                "coin": c,
+                "price": float(candles_15m[c]["close"].iloc[-1]),
+                "perp_price": float(candles_15m[c]["close"].iloc[-1]) * 1.0002,
+                "funding_rate_8h_pct": 0.01,
+                "oi_vol_ratio": 0.35,
+                "spread_bps": 1.2,
+                "cross_exchange_bps": 2.5,
+                "open_interest_usd": 10_000_000.0,
+            }
+            for c in coins
+        }
+
+        class _MockOracle:
+            last_intraday_meta = {"source": "mock"}
+
+            def fetch_intraday_ohlcv(self, _coins, timeframe, limit):
+                return {"15m": candles_15m, "1H": candles_1h, "4H": candles_4h}[timeframe]
+
+        class _FrozenDatetime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_now if tz is not None else fixed_now.replace(tzinfo=None)
+
+        cache_bucket: dict = {}
+        oracle = _MockOracle()
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch.object(bot_main, "datetime", _FrozenDatetime):
+            tmp_path = pathlib.Path(tmpdir)
+            res0 = bot_main.run_four_algorithmic_bots(
+                oracle, candles_1d, close_5y, high_5y, low_5y, snap,
+                base_cap=1000.0, cache_bucket=cache_bucket, base_dir=tmp_path,
+            )
+            bot_main._update_persistent_ledger_state(
+                tmp_path, res0["bots"], res0["ledger_chain"]["chain_root_sha256"],
+                res0["ledger_chain"]["total_certified_orders"], res0["certified_orders_chrono"],
+                res0["portfolios_state"], anchor_sha256=res0["ledger_chain"]["anchor_sha256"],
+                cumulative_orders=res0["ledger_chain"]["cumulative_certified_orders"],
+            )
+            for k_req in ("ind_15m", "ind_1h", "ind_4h", "bot_b_inds", "mkt_4h_cache"):
+                self.assertIn(k_req, cache_bucket)
+
+            raw_15m_close_before = float(cache_bucket["candles_15m_raw"]["BTC"]["close"].iloc[-1])
+            snap["BTC"]["price"] = raw_15m_close_before * 1.001
+
+            gc.collect()
+            tracemalloc.start()
+            try:
+                bot_main.run_four_algorithmic_bots(
+                    oracle, candles_1d, close_5y, high_5y, low_5y, snap,
+                    base_cap=1000.0, cache_bucket=cache_bucket, base_dir=tmp_path,
+                )
+                gc.collect()
+                cur_after_1, _ = tracemalloc.get_traced_memory()
+                tracemalloc.reset_peak()
+
+                bot_main.run_four_algorithmic_bots(
+                    oracle, candles_1d, close_5y, high_5y, low_5y, snap,
+                    base_cap=1000.0, cache_bucket=cache_bucket, base_dir=tmp_path,
+                )
+                _, peak_bytes = tracemalloc.get_traced_memory()
+                gc.collect()
+                cur_after_2, _ = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+
+            retained_delta = cur_after_2 - cur_after_1
+            self.assertLess(retained_delta, 256 * 1024)
+            self.assertLess(peak_bytes, 25 * 1024 * 1024)
+            self.assertEqual(float(cache_bucket["candles_15m_raw"]["BTC"]["close"].iloc[-1]), raw_15m_close_before)
 
 
 if __name__ == "__main__":
