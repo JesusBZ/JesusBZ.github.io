@@ -149,15 +149,66 @@ def compute_bollinger(close_s: pd.Series, window: int = 20, mult: float = 2.0):
     return mid, up, dn, pct_b, bw_pct
 
 
-def compute_gjr_garch_vols(returns: pd.DataFrame) -> pd.DataFrame:
+def _filter_gjr_garch_causal(r_pct: np.ndarray, refit_every: int, min_train: int) -> np.ndarray:
+    """Filtra volatilidad condicional GJR-GARCH(1,1,1) Skew-t de forma estrictamente causal por bloques."""
+    n = len(r_pct)
+    out = np.full(n, np.nan, dtype=float)
+    step = max(10, int(refit_every))
+    for k in range(min_train, n, step):
+        w_start = max(0, k - 540)
+        train_slice = r_pct[w_start:k]
+        if len(train_slice) < 30 or float(np.std(train_slice)) < 1e-8:
+            continue
+        try:
+            am = arch_model(train_slice, vol="Garch", p=1, o=1, q=1, dist="skewt")
+            res = am.fit(disp="off")
+            params = res.params
+            mu = float(params.get("mu", 0.0))
+            omega = float(params.get("omega", 0.05))
+            alpha = float(params.get("alpha[1]", 0.05))
+            gamma = float(params.get("gamma[1]", 0.0))
+            beta = float(params.get("beta[1]", 0.85))
+            cond_vol = np.asarray(res.conditional_volatility, dtype=float)
+            h_prev = float(cond_vol[-1]) ** 2
+            if not all(np.isfinite(x) for x in (mu, omega, alpha, gamma, beta, h_prev)) or h_prev <= 0.0:
+                continue
+            out[k] = np.sqrt(max(1e-6, min(h_prev, 2500.0))) / 100.0
+            k_end = min(n, k + step)
+            for t in range(k + 1, k_end):
+                e_prev = float(r_pct[t - 1]) - mu
+                lev = gamma if e_prev < 0.0 else 0.0
+                h_cur = omega + (alpha + lev) * (e_prev ** 2) + beta * h_prev
+                if not np.isfinite(h_cur) or h_cur <= 0.0:
+                    break
+                h_prev = max(1e-6, min(h_cur, 2500.0))
+                out[t] = np.sqrt(h_prev) / 100.0
+        except Exception:
+            continue
+    return out
+
+
+def compute_gjr_garch_vols(
+    returns: pd.DataFrame,
+    refit_every: int = 90,
+    min_train: int = 80,
+) -> pd.DataFrame:
+    """Estima volatilidad condicional GJR-GARCH(1,1,1) Skew-t causal sin fuga de datos futuros."""
     vols = pd.DataFrame(index=returns.index, columns=returns.columns, dtype=float)
+    n_rows = len(returns)
     for col in returns.columns:
+        fallback_s = returns[col].rolling(20, min_periods=5).std()
+        if n_rows > min_train + 20:
+            r_pct = (returns[col].fillna(0.0).to_numpy(dtype=float)) * 100.0
+            causal_arr = _filter_gjr_garch_causal(r_pct, refit_every=refit_every, min_train=min_train)
+            s_garch = pd.Series(causal_arr, index=returns.index, dtype=float)
+            vols[col] = s_garch.combine_first(fallback_s)
+            continue
         try:
             am = arch_model(returns[col] * 100.0, vol="Garch", p=1, o=1, q=1, dist="skewt")
             res = am.fit(disp="off")
-            vols[col] = res.conditional_volatility / 100.0
+            vols[col] = np.asarray(res.conditional_volatility, dtype=float) / 100.0
         except Exception:
-            vols[col] = returns[col].rolling(20, min_periods=5).std()
+            vols[col] = fallback_s
     return vols.ffill().fillna(returns.expanding(min_periods=2).std()).fillna(0.03)
 
 
@@ -430,18 +481,22 @@ def step_bot_a_microtrading(
     regime_code: Optional[str] = None,
     spread_bps_map: Optional[Dict[str, float]] = None,
     risk_mult: float = 1.0,
+    cross_bps_map: Optional[Dict[str, float]] = None,
+    gatekeeper_cfg: RiskGatekeeperConfig = RiskGatekeeperConfig(),
 ) -> None:
     """
     Ejecuta un paso intradía (15m con filtro 1H) de BOT A respetando:
-      - Límite máximo de pérdida diaria (-2.00% desde apertura diaria UTC)
-      - Filtro mínimo de rango ATR/Precio (>= 0.42%), ADX 1H (>= 20), liquidez Bid-Ask y régimen de mercado
-      - Dimensionamiento por paridad ATR (riesgo máx. <= 0.50% modulado por régimen, tope 24%/par, máx. 68% total)
-      - Salidas estrictamente causales (sin fuga intra-barra): SL 1.55x ATR, Toma Parcial 45% (1.40x ATR),
-        Trailing Stop dinámico (+0.55% piso neto) tras +1.05x ATR y TP objetivo 3.10x ATR (ratio 2:1)
+      - Límite máximo de pérdida diaria (-2.00% desde apertura diaria UTC) y RiskGatekeeper pre-ejecución
+      - Filtro mínimo de rango ATR/Precio (>= 0.36%), ADX 1H (>= 20), liquidez Bid-Ask (<= 12 bps) y régimen
+      - Dimensionamiento por paridad ATR (riesgo base 0.50% modulado por régimen, tope 24%/par, máx. 68% total)
+      - Salidas estrictamente causales (sin fuga intra-barra): SL 2.00x ATR, Toma Parcial 45% (1.75x ATR, >= $12/tramo),
+        Trailing Stop dinámico (+0.65% piso neto) tras +1.20x ATR y TP objetivo 3.60x ATR
     """
     entry_fee_map = state.setdefault("entry_fee", {c: 0.0 for c in coins})
     partial_map = state.setdefault("partial_taken", {c: False for c in coins})
     sl_cd_map = state.setdefault("sl_cooldown_step", {c: -1 for c in coins})
+    sl_cd_until_map = state.setdefault("sl_cooldown_until_utc", {c: "" for c in coins})
+    ts_cur_str = ts.strftime("%Y-%m-%d %H:%M")
     bar_step_a = int(state.get("bar_step_a", 0)) + 1
     state["bar_step_a"] = bar_step_a
     prev_eq = state["eq_curve"][-1]
@@ -571,10 +626,12 @@ def step_bot_a_microtrading(
                 entry_fee_map[c] = 0.0
                 partial_map[c] = False
             else:
-                # 2) Toma parcial 35% escalada sobre ATR efectivo dejando correr 65% sin estrangular precio actual
+                # 2) Toma parcial 45% escalada sobre ATR efectivo asegurando mínimo operativo >= $12 por tramo
                 eff_atr = max(atr_v, state["entry"][c] * 0.0042)
                 part_target = state["entry"][c] + cfg.partial_tp_atr * eff_atr
-                if (cfg.partial_tp_frac > 0.0) and (not partial_map.get(c, False)) and (b_hi >= part_target) and (qty * part_target >= 95.0):
+                part_notional = qty * cfg.partial_tp_frac * part_target
+                rem_notional = qty * (1.0 - cfg.partial_tp_frac) * part_target
+                if (cfg.partial_tp_frac > 0.0) and (not partial_map.get(c, False)) and (b_hi >= part_target) and (part_notional >= 12.0) and (rem_notional >= 12.0):
                     qty_part = qty * cfg.partial_tp_frac
                     px_part = float(np.clip(part_target, b_lo, b_hi))
                     gross_p = qty_part * px_part
@@ -613,7 +670,8 @@ def step_bot_a_microtrading(
                     capped_trail = min(raw_trail, float(bar_close_cur[c]) - 0.50 * eff_atr)
                     state["sl"][c] = max(state["sl"][c], capped_trail)
         else:
-            if bar_step_a < int(sl_cd_map.get(c, -1)):
+            cd_until_str = str(sl_cd_until_map.get(c, "") or "")
+            if bar_step_a < int(sl_cd_map.get(c, -1)) or (cd_until_str and ts_cur_str < cd_until_str):
                 continue
             atr_pct = atr_v / max(px_prev, 1e-8)
             vol_edge_ok = (atr_pct >= cfg.min_atr_pct) and ((cfg.tp_atr_mult * atr_pct) >= 4.0 * (2.0 * cfg.fee_rate))
@@ -668,6 +726,23 @@ def step_bot_a_microtrading(
             eff_cap_a = cfg.max_total_invested * (0.55 if dd_guard_a["recovery"] else 1.0)
             if (setup_trend or setup_bb_reclaim) and open_count < cfg.max_open_positions and inv_ratio < eff_cap_a:
                 sl_buf = 1.15 if regime_code == "ALTA_VOLATILIDAD" else 1.00
+                tp_ratio = (cfg.tp_atr_mult / (cfg.sl_atr_mult * sl_buf)) if setup_trend else 1.75
+                sp_val = float(spread_bps_map.get(c, 1.0)) if spread_bps_map is not None else 1.0
+                cx_val = float(cross_bps_map.get(c, 2.0)) if cross_bps_map is not None else 2.0
+                gate_a = evaluate_risk_gatekeeper(
+                    state["eq_curve"],
+                    state["day_anchor_eq"],
+                    inv_ratio,
+                    cfg.max_total_invested,
+                    spread_bps=sp_val,
+                    cross_exchange_bps=cx_val,
+                    regime_info={"risk_multiplier": float(risk_mult), "sl_atr_buffer": sl_buf},
+                    rr_ratio=tp_ratio,
+                    cfg=gatekeeper_cfg,
+                    dd_guard=dd_guard_a,
+                )
+                if not gate_a["approved"]:
+                    continue
                 eff_risk_pct = float(np.clip(cfg.max_risk_per_trade_pct * float(risk_mult), 0.0022, 0.0065)) * float(dd_guard_a["scale"])
                 stop_dist_pct = max(0.0085, (cfg.sl_atr_mult * sl_buf * atr_v) / max(px_prev, 1e-6))
                 risk_w = eff_risk_pct / stop_dist_pct
@@ -686,7 +761,6 @@ def step_bot_a_microtrading(
                     partial_map[c] = False
                     state["peak"][c] = px_exec
                     state["sl"][c] = px_exec * (1.0 - stop_dist_pct)
-                    tp_ratio = (cfg.tp_atr_mult / (cfg.sl_atr_mult * sl_buf)) if setup_trend else 1.75
                     state["tp"][c] = px_exec * (1.0 + tp_ratio * stop_dist_pct)
                     act_in = "COMPRA IMPULSO 15M/VOLUMEN" if setup_trend else "COMPRA REBOTE BOLLINGER 15M"
                     reg_tag = f" | Reg={regime_code}" if regime_code else ""
@@ -730,7 +804,7 @@ def step_bot_b_daily(
     btc_rel_y: Optional[np.ndarray] = None,
     regime_code: Optional[str] = None,
 ) -> Tuple[np.ndarray, np.ndarray, bool]:
-    """Calcula vector de pesos diarios de BOT B con Markowitz/GARCH, penalización L1, OBV/BTC rel, régimen GMM y salida Chandelier ATR."""
+    """Calcula vector de pesos diarios de BOT B con Markowitz/GARCH sin doble penalización, SLSQP sobre subconjunto alcista, penalización L1 y salida Chandelier ATR."""
     n_assets = len(coins)
     btc_j = coins.index("BTC") if "BTC" in coins else 0
     if regime_code == "TENDENCIA_BAJISTA":
@@ -748,53 +822,72 @@ def step_bot_b_daily(
         "TENDENCIA_BAJISTA": 0.18,
     }.get(regime_code or "", 0.92)
 
-    if np.any(bull_b):
-        obv_mult = np.clip(1.0 + 0.35 * np.asarray(obv_y, dtype=float), 0.70, 1.35) if obv_y is not None else 1.0
-        rel_mult = np.clip(1.0 + 1.15 * np.asarray(btc_rel_y, dtype=float), 0.75, 1.35) if btc_rel_y is not None else 1.0
-        raw_mu = np.where(
-            bull_b,
-            (0.55 * np.maximum(0.0, r14_y / 100.0) + 0.45 * np.maximum(0.0, mh_y / 10.0) + 0.008)
-            * np.where(px_y > e50_y, 1.25, 0.90)
-            * np.clip(adx_y / 20.0, 0.80, 1.45)
-            * obv_mult
-            * rel_mult
-            / np.maximum(vol_y, 0.014),
-            -0.01,
-        )
-        prev_arr = np.asarray(prev_w, dtype=float) if prev_w is not None else None
-        prev_norm: Optional[np.ndarray] = None
-        if prev_arr is not None and float(np.sum(prev_arr)) > 0.05:
-            prev_norm = np.clip(prev_arr / float(np.sum(prev_arr)), 0.0, max_asset_weight)
-            s_p = float(np.sum(prev_norm))
-            prev_norm = (prev_norm / s_p) if s_p > 1e-6 else None
-        x0 = prev_norm.copy() if prev_norm is not None else (np.ones(n_assets) / n_assets)
-        sr_ref = abs(float(np.dot(raw_mu, x0)) / (float(np.sqrt(max(1e-12, x0.T @ cov_lw @ x0))) + 1e-6))
-        pen_scale = max(1.0, sr_ref) * float(turnover_penalty)
+    obv_arr = np.asarray(obv_y, dtype=float) if obv_y is not None else np.zeros(n_assets, dtype=float)
+    idx_bull = np.where(bull_b)[0]
+    wb = np.zeros(n_assets, dtype=float)
 
-        def _obj_b(x: np.ndarray) -> float:
-            sr = float(np.dot(raw_mu, x)) / (float(np.sqrt(max(1e-12, x.T @ cov_lw @ x))) + 1e-6)
-            if prev_norm is not None and pen_scale > 0.0:
-                sr -= pen_scale * float(np.sum(np.sqrt((x - prev_norm) ** 2 + 1e-6)))
-            return -sr
-
-        res_b = sco.minimize(
-            _obj_b,
-            x0,
-            method="SLSQP",
-            bounds=tuple((0.0, max_asset_weight) for _ in range(n_assets)),
-            constraints=({"type": "eq", "fun": lambda x: np.sum(x) - 1.0},),
-            tol=1e-3,
-        )
-        wb = np.clip(res_b.x if res_b.success else np.ones(n_assets) / n_assets, 0.0, max_asset_weight) * bull_b
-        if np.sum(wb) > 1e-6:
-            wb = (wb / np.sum(wb)) * min(regime_exp_cap, 0.42 + 0.55 * breadth_b)
+    if len(idx_bull) > 0:
+        exp_target = min(regime_exp_cap, 0.42 + 0.55 * breadth_b)
+        if len(idx_bull) == 1:
+            wb[idx_bull[0]] = min(max_asset_weight, exp_target)
         else:
-            wb = np.zeros(n_assets)
+            obv_mult = np.clip(1.0 + 0.35 * obv_arr, 0.70, 1.35)
+            rel_mult = np.clip(1.0 + 1.15 * np.asarray(btc_rel_y, dtype=float), 0.75, 1.35) if btc_rel_y is not None else np.ones(n_assets, dtype=float)
+            mu_sub = (
+                (0.55 * np.maximum(0.0, r14_y[idx_bull] / 100.0) + 0.45 * np.maximum(0.0, mh_y[idx_bull] / 10.0) + 0.008)
+                * np.where(px_y[idx_bull] > e50_y[idx_bull], 1.25, 0.90)
+                * np.clip(adx_y[idx_bull] / 20.0, 0.80, 1.45)
+                * obv_mult[idx_bull]
+                * rel_mult[idx_bull]
+            )
+            diag_lw = np.sqrt(np.maximum(np.diag(cov_lw), 1e-10))
+            corr_lw = np.clip(cov_lw / np.outer(diag_lw, diag_lw), -0.999, 0.999)
+            np.fill_diagonal(corr_lw, 1.0)
+            vol_vec = np.maximum(np.asarray(vol_y, dtype=float), 0.012)
+            eff_sig = 0.50 * diag_lw + 0.50 * vol_vec
+            cov_eff = np.outer(eff_sig, eff_sig) * corr_lw + np.eye(n_assets) * 1e-6
+            cov_sub = cov_eff[np.ix_(idx_bull, idx_bull)]
+
+            eff_exp = min(exp_target, len(idx_bull) * max_asset_weight)
+            sub_cap = min(1.0, max(max_asset_weight / max(eff_exp, 1e-6), (1.0 / len(idx_bull)) + 1e-4))
+
+            prev_arr = np.asarray(prev_w, dtype=float) if prev_w is not None else None
+            prev_sub: Optional[np.ndarray] = None
+            if prev_arr is not None and float(np.sum(prev_arr[idx_bull])) > 0.02:
+                raw_ps = np.clip(prev_arr[idx_bull], 0.0, max_asset_weight)
+                ps_sum = float(np.sum(raw_ps))
+                if ps_sum > 1e-6:
+                    prev_sub = np.clip(raw_ps / ps_sum, 0.0, sub_cap)
+                    prev_sub = prev_sub / max(float(np.sum(prev_sub)), 1e-6)
+
+            x0 = prev_sub.copy() if prev_sub is not None else (np.ones(len(idx_bull)) / len(idx_bull))
+            sr_ref = abs(float(np.dot(mu_sub, x0)) / (float(np.sqrt(max(1e-12, x0.T @ cov_sub @ x0))) + 1e-6))
+            pen_scale = max(1.0, sr_ref) * float(turnover_penalty)
+
+            def _obj_b(x: np.ndarray) -> float:
+                sr = float(np.dot(mu_sub, x)) / (float(np.sqrt(max(1e-12, x.T @ cov_sub @ x))) + 1e-6)
+                if prev_sub is not None and pen_scale > 0.0:
+                    sr -= pen_scale * float(np.sum(np.sqrt((x - prev_sub) ** 2 + 1e-6)))
+                return -sr
+
+            res_b = sco.minimize(
+                _obj_b,
+                x0,
+                method="SLSQP",
+                bounds=tuple((0.0, sub_cap) for _ in range(len(idx_bull))),
+                constraints=({"type": "eq", "fun": lambda x: np.sum(x) - 1.0},),
+                tol=1e-3,
+            )
+            x_opt = np.clip(res_b.x if res_b.success else x0, 0.0, sub_cap)
+            s_opt = float(np.sum(x_opt))
+            if s_opt > 1e-6:
+                wb[idx_bull] = (x_opt / s_opt) * eff_exp
     else:
         oversold_b = np.where((pb_y < 0.16) & (mh_y > -0.35))[0]
-        wb = np.zeros(n_assets)
         if len(oversold_b) > 0 and regime_code in (None, "TENDENCIA_ALCISTA", "MERCADO_LATERAL"):
-            wb[oversold_b[0]] = min(0.18, max_asset_weight)
+            score_os = (0.20 - pb_y[oversold_b]) + 0.25 * obv_arr[oversold_b] + 0.08 * mh_y[oversold_b]
+            best_os = int(oversold_b[int(np.argmax(score_os))])
+            wb[best_os] = min(0.18, max_asset_weight)
 
     wb = np.clip(wb, 0.0, max_asset_weight)
     tot_w = float(np.sum(wb))
@@ -821,6 +914,7 @@ def step_bot_c_futures(
     obv_v: Optional[np.ndarray] = None,
     regime_code: Optional[str] = None,
     risk_per_leg: float = 0.0052,
+    btc_corr_v: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Calcula pesos direccionales (Largos > 0 y Cortos < 0) de BOT C con carry 8h, Open Interest, OBV, régimen GMM y tope <= 1.05x."""
     n_assets = len(px_v)
@@ -876,6 +970,12 @@ def step_bot_c_futures(
         if dir_scores[j] < -min_score_thr:
             atr_pct = max(0.012, atr_v[j] / max(px_v[j], 1e-6))
             wc[j] = -min(0.24, (eff_leg_risk * 0.94) / atr_pct)
+
+    if btc_corr_v is not None:
+        corr_arr = np.asarray(btc_corr_v, dtype=float)
+        for sign_mask in (wc > 1e-6, wc < -1e-6):
+            if int(np.sum(sign_mask)) >= 3 and float(np.mean(np.abs(corr_arr[sign_mask]))) > 0.82:
+                wc[sign_mask] *= 0.90
 
     gross_lev = float(np.sum(np.abs(wc)))
     if gross_lev > max_gross_leverage:
@@ -954,18 +1054,70 @@ def extract_ta_features_row(
     return base
 
 
+def build_ta_feature_tensor(
+    ema9_df: pd.DataFrame,
+    ema21_df: pd.DataFrame,
+    ema55_df: pd.DataFrame,
+    bb_pctb_df: pd.DataFrame,
+    bb_bw_df: pd.DataFrame,
+    roc12_df: pd.DataFrame,
+    roc24_df: pd.DataFrame,
+    macd_h_df: pd.DataFrame,
+    rsi_df: pd.DataFrame,
+    stoch_df: pd.DataFrame,
+    vol_rel_df: pd.DataFrame,
+    obv_slope_df: Optional[pd.DataFrame] = None,
+    ema200_dist_df: Optional[pd.DataFrame] = None,
+    range_pos_df: Optional[pd.DataFrame] = None,
+    btc_rel_df: Optional[pd.DataFrame] = None,
+    rsi_accel_df: Optional[pd.DataFrame] = None,
+) -> np.ndarray:
+    """Construye tensor 3D (T_bars, N_coins, F_features) en NumPy sin bucles .iloc."""
+    e9 = ema9_df.to_numpy(dtype=float)
+    e21 = np.maximum(ema21_df.to_numpy(dtype=float), 1e-8)
+    e55 = np.maximum(ema55_df.to_numpy(dtype=float), 1e-8)
+    feats = [
+        (e9 / e21) - 1.0,
+        (e21 / e55) - 1.0,
+        bb_pctb_df.to_numpy(dtype=float) - 0.5,
+        bb_bw_df.to_numpy(dtype=float) / 100.0,
+        roc12_df.to_numpy(dtype=float) / 100.0,
+        roc24_df.to_numpy(dtype=float) / 100.0,
+        macd_h_df.to_numpy(dtype=float) / 10.0,
+        (rsi_df.to_numpy(dtype=float) - 50.0) / 50.0,
+        (stoch_df.to_numpy(dtype=float) - 50.0) / 50.0,
+        vol_rel_df.to_numpy(dtype=float) - 1.0,
+    ]
+    if (
+        obv_slope_df is not None
+        and ema200_dist_df is not None
+        and range_pos_df is not None
+        and btc_rel_df is not None
+        and rsi_accel_df is not None
+    ):
+        feats.extend([
+            obv_slope_df.to_numpy(dtype=float),
+            ema200_dist_df.to_numpy(dtype=float),
+            range_pos_df.to_numpy(dtype=float) - 0.5,
+            btc_rel_df.to_numpy(dtype=float),
+            rsi_accel_df.to_numpy(dtype=float),
+        ])
+    tensor = np.stack(feats, axis=-1)
+    return np.nan_to_num(tensor, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def compute_triple_barrier_labels(
     close_df: pd.DataFrame,
     high_df: pd.DataFrame,
     low_df: pd.DataFrame,
     atr_df: pd.DataFrame,
-    horizon: int = 4,
-    tp_atr_mult: float = 1.80,
-    sl_atr_mult: float = 1.40,
+    horizon: int = 6,
+    tp_atr_mult: float = 2.40,
+    sl_atr_mult: float = 1.45,
     roundtrip_fee: float = 0.0020,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Etiquetado causal de Triple Barrera (Fase 2):
+    Etiquetado causal vectorizado de Triple Barrera (Fase 2):
       - Clase 2 (ALCISTA): alcanza Take-Profit ATR antes que Stop-Loss y neto de comisiones
       - Clase 0 (BAJISTA): alcanza Stop-Loss ATR primero o cae bajo -0.45% neto
       - Clase 1 (LATERAL): rango estrecho sin expectativa positiva suficiente (enseña a esperar)
@@ -978,99 +1130,55 @@ def compute_triple_barrier_labels(
     if n_rows <= h_steps:
         return labels, net_rets
 
-    c_mat = close_df.values
-    h_mat = high_df.values
-    l_mat = low_df.values
-    a_mat = atr_df.values
+    m = n_rows - h_steps
+    c_mat = close_df.to_numpy(dtype=float)
+    h_mat = high_df.to_numpy(dtype=float)
+    l_mat = low_df.to_numpy(dtype=float)
+    a_mat = atr_df.to_numpy(dtype=float)
+
+    p0 = c_mat[:m, :]
+    atr_raw = a_mat[:m, :]
+    valid = np.isfinite(p0) & (p0 > 0.0) & np.isfinite(atr_raw)
+    p0_safe = np.where(valid, p0, 1.0)
+    atr0 = np.maximum(1e-9, np.where(valid, atr_raw, 1e-9))
+
+    up_pct = np.maximum(2.2 * roundtrip_fee, (tp_atr_mult * atr0) / p0_safe)
+    dn_pct = np.maximum(0.010, (sl_atr_mult * atr0) / p0_safe)
+    ub = p0_safe * (1.0 + up_pct)
+    lb = p0_safe * (1.0 - dn_pct)
+
+    lo_win = np.lib.stride_tricks.sliding_window_view(l_mat[1:], window_shape=h_steps, axis=0)
+    hi_win = np.lib.stride_tricks.sliding_window_view(h_mat[1:], window_shape=h_steps, axis=0)
+    hit_sl_mat = lo_win <= lb[:, :, None]
+    hit_tp_mat = hi_win >= ub[:, :, None]
+
+    any_sl = np.any(hit_sl_mat, axis=2)
+    any_tp = np.any(hit_tp_mat, axis=2)
+    first_sl = np.where(any_sl, np.argmax(hit_sl_mat, axis=2), h_steps)
+    first_tp = np.where(any_tp, np.argmax(hit_tp_mat, axis=2), h_steps)
+
+    sl_first = any_sl & (first_sl <= first_tp)
+    tp_first = any_tp & (first_tp < first_sl)
+
+    c_end = c_mat[h_steps:, :]
+    net_end = ((c_end / p0_safe) - 1.0) - roundtrip_fee
+    vert_cls = np.where(net_end > 0.0045, 2.0, np.where(net_end < -0.0045, 0.0, 1.0))
+
+    cls_m = np.where(sl_first, 0.0, np.where(tp_first, 2.0, vert_cls))
+    ret_m = np.where(sl_first, -dn_pct - roundtrip_fee, np.where(tp_first, up_pct - roundtrip_fee, net_end))
+    ret_m = np.clip(ret_m, -0.12, 0.12)
+
     out_lbl = np.full_like(c_mat, np.nan, dtype=float)
     out_ret = np.full_like(c_mat, np.nan, dtype=float)
-
-    for j in range(c_mat.shape[1]):
-        for i in range(0, n_rows - h_steps):
-            p0 = float(c_mat[i, j])
-            atr0 = max(1e-9, float(a_mat[i, j]))
-            if not (np.isfinite(p0) and p0 > 0.0 and np.isfinite(atr0)):
-                continue
-            up_pct = max(2.2 * roundtrip_fee, (tp_atr_mult * atr0) / p0)
-            dn_pct = max(0.010, (sl_atr_mult * atr0) / p0)
-            ub = p0 * (1.0 + up_pct)
-            lb = p0 * (1.0 - dn_pct)
-            hit_cls: Optional[int] = None
-            hit_ret: float = 0.0
-            for k in range(i + 1, i + h_steps + 1):
-                lo_k = float(l_mat[k, j])
-                hi_k = float(h_k := h_mat[k, j])
-                _ = h_k
-                if lo_k <= lb:
-                    hit_cls = 0
-                    hit_ret = -dn_pct - roundtrip_fee
-                    break
-                if hi_k >= ub:
-                    hit_cls = 2
-                    hit_ret = up_pct - roundtrip_fee
-                    break
-            if hit_cls is None:
-                c_end = float(c_mat[i + h_steps, j])
-                net_end = ((c_end / p0) - 1.0) - roundtrip_fee
-                hit_ret = net_end
-                if net_end > 0.0045:
-                    hit_cls = 2
-                elif net_end < -0.0045:
-                    hit_cls = 0
-                else:
-                    hit_cls = 1
-            out_lbl[i, j] = float(hit_cls)
-            out_ret[i, j] = float(np.clip(hit_ret, -0.12, 0.12))
+    out_lbl[:m, :] = np.where(valid, cls_m, np.nan)
+    out_ret[:m, :] = np.where(valid, ret_m, np.nan)
 
     labels.iloc[:, :] = out_lbl
     net_rets.iloc[:, :] = out_ret
     return labels, net_rets
 
 
-def detect_market_regimes_gmm(
-    close_df: pd.DataFrame,
-    adx_df: pd.DataFrame,
-    btc_col: str = "BTC",
-    seed: int = 42,
-) -> Dict[str, Any]:
-    """
-    Detector Causal de 4 Regímenes de Mercado con GaussianMixture (GMM):
-      - TENDENCIA_ALCISTA
-      - MERCADO_LATERAL
-      - TENDENCIA_BAJISTA
-      - ALTA_VOLATILIDAD
-    Ajusta únicamente hasta t-1 (cuando hay >= 25 filas) y clasifica determinísticamente sin fuga futura.
-    """
-    anchor = btc_col if btc_col in close_df.columns else close_df.columns[0]
-    btc_s = close_df[anchor].clip(lower=1e-8)
-    btc_e50 = btc_s.ewm(span=50, min_periods=5, adjust=False).mean().clip(lower=1e-8)
-    btc_roc12 = btc_s.pct_change(12).fillna(0.0)
-    f_trend = ((btc_s / btc_e50) - 1.0).fillna(0.0) + 0.55 * btc_roc12
-
-    e50_all = close_df.ewm(span=50, min_periods=5, adjust=False).mean().clip(lower=1e-8)
-    f_breadth = (close_df > e50_all).mean(axis=1).fillna(0.5) - 0.5
-    rets = close_df.pct_change().fillna(0.0)
-    cross_vol = rets.rolling(18, min_periods=4).std().mean(axis=1).fillna(0.015).clip(lower=1e-5)
-    f_adx = (adx_df.reindex(close_df.index).ffill().fillna(20.0).mean(axis=1) / 25.0).clip(0.2, 3.0)
-
-    feat_mat = np.column_stack([
-        f_trend.values,
-        f_breadth.values,
-        cross_vol.values * 100.0,
-        f_adx.values,
-    ])
-    n_rows = len(feat_mat)
-    fit_end = max(12, n_rows - 1) if n_rows >= 25 else n_rows
-    scaler = StandardScaler()
-    X_fit = scaler.fit_transform(feat_mat[:fit_end])
-    X_all = scaler.transform(feat_mat)
-
-    n_comp = min(4, max(2, len(np.unique(X_fit, axis=0))))
-    gmm = GaussianMixture(n_components=n_comp, covariance_type="diag", reg_covar=1e-4, max_iter=180, random_state=seed)
-    gmm.fit(X_fit)
-    posteriors = gmm.predict_proba(X_all)
-
-    raw_centers = scaler.inverse_transform(gmm.means_)
+def _label_gmm_components(raw_centers: np.ndarray, n_comp: int) -> Dict[int, str]:
     comp_to_code: Dict[int, str] = {}
     remaining = list(range(n_comp))
     if len(remaining) == 4:
@@ -1101,6 +1209,100 @@ def detect_market_regimes_gmm(
                 comp_to_code[k] = "TENDENCIA_BAJISTA"
             else:
                 comp_to_code[k] = "MERCADO_LATERAL"
+    return comp_to_code
+
+
+def detect_market_regimes_gmm(
+    close_df: pd.DataFrame,
+    adx_df: pd.DataFrame,
+    btc_col: str = "BTC",
+    seed: int = 42,
+    causal_refit_step: int = 42,
+) -> Dict[str, Any]:
+    """
+    Detector Causal de 4 Regímenes de Mercado con GaussianMixture (GMM):
+      - TENDENCIA_ALCISTA
+      - MERCADO_LATERAL
+      - TENDENCIA_BAJISTA
+      - ALTA_VOLATILIDAD
+    Clasifica la historia por bloques rodantes estrictamente causales (sin usar datos > t)
+    y entrega probabilidades bayesianas reales sin distorsión exponencial.
+    """
+    anchor = btc_col if btc_col in close_df.columns else close_df.columns[0]
+    btc_s = close_df[anchor].clip(lower=1e-8)
+    btc_e50 = btc_s.ewm(span=50, min_periods=5, adjust=False).mean().clip(lower=1e-8)
+    btc_roc12 = btc_s.pct_change(12).fillna(0.0)
+    f_trend = ((btc_s / btc_e50) - 1.0).fillna(0.0) + 0.55 * btc_roc12
+
+    e50_all = close_df.ewm(span=50, min_periods=5, adjust=False).mean().clip(lower=1e-8)
+    f_breadth = (close_df > e50_all).mean(axis=1).fillna(0.5) - 0.5
+    rets = close_df.pct_change().fillna(0.0)
+    cross_vol = rets.rolling(18, min_periods=4).std().mean(axis=1).fillna(0.015).clip(lower=1e-5)
+    f_adx = (adx_df.reindex(close_df.index).ffill().fillna(20.0).mean(axis=1) / 25.0).clip(0.2, 3.0)
+
+    feat_mat = np.column_stack([
+        f_trend.values,
+        f_breadth.values,
+        cross_vol.values * 100.0,
+        f_adx.values,
+    ])
+    n_rows = len(feat_mat)
+    fit_end = max(12, n_rows - 1) if n_rows >= 25 else n_rows
+    cv_q75 = (
+        cross_vol.rolling(180, min_periods=24)
+        .quantile(0.75)
+        .shift(1)
+        .fillna(cross_vol.expanding(min_periods=2).median().shift(1))
+        .fillna(0.015)
+    )
+
+    codes_out: List[str] = ["MERCADO_LATERAL"] * n_rows
+    if n_rows > 120:
+        warmup = min(max(48, n_rows // 5), 120)
+        for i in range(warmup):
+            if float(cross_vol.iloc[i]) >= max(0.025, 1.35 * float(cv_q75.iloc[i])):
+                codes_out[i] = "ALTA_VOLATILIDAD"
+            elif float(f_trend.iloc[i]) > 0.01:
+                codes_out[i] = "TENDENCIA_ALCISTA"
+            elif float(f_trend.iloc[i]) < -0.01:
+                codes_out[i] = "TENDENCIA_BAJISTA"
+        step_refit = max(12, int(causal_refit_step))
+        for k in range(warmup, fit_end, step_refit):
+            w_start = max(0, k - 720)
+            sc_k = StandardScaler()
+            x_fit_k = sc_k.fit_transform(feat_mat[w_start:k])
+            n_comp_k = min(4, max(2, len(np.unique(x_fit_k, axis=0))))
+            gmm_k = GaussianMixture(n_components=n_comp_k, covariance_type="diag", reg_covar=1e-4, max_iter=180, random_state=seed)
+            gmm_k.fit(x_fit_k)
+            c2c_k = _label_gmm_components(sc_k.inverse_transform(gmm_k.means_), n_comp_k)
+            k_end = min(fit_end, k + step_refit)
+            post_k = gmm_k.predict_proba(sc_k.transform(feat_mat[k:k_end]))
+            for off, t_idx in enumerate(range(k, k_end)):
+                best_c = int(np.argmax(post_k[off]))
+                code_t = c2c_k.get(best_c, "MERCADO_LATERAL")
+                if float(cross_vol.iloc[t_idx]) >= max(0.025, 1.35 * float(cv_q75.iloc[t_idx])):
+                    code_t = "ALTA_VOLATILIDAD"
+                codes_out[t_idx] = code_t
+
+    scaler = StandardScaler()
+    X_fit = scaler.fit_transform(feat_mat[:fit_end])
+    n_comp = min(4, max(2, len(np.unique(X_fit, axis=0))))
+    gmm = GaussianMixture(n_components=n_comp, covariance_type="diag", reg_covar=1e-4, max_iter=180, random_state=seed)
+    gmm.fit(X_fit)
+    comp_to_code = _label_gmm_components(scaler.inverse_transform(gmm.means_), n_comp)
+
+    start_tail = 0 if n_rows <= 120 else fit_end
+    post_tail = gmm.predict_proba(scaler.transform(feat_mat[start_tail:]))
+    hv_override_last = False
+    for off, i in enumerate(range(start_tail, n_rows)):
+        best_c = int(np.argmax(post_tail[off]))
+        code_i = comp_to_code.get(best_c, "MERCADO_LATERAL")
+        is_hv = float(cross_vol.iloc[i]) >= max(0.025, 1.35 * float(cv_q75.iloc[i]))
+        if is_hv:
+            code_i = "ALTA_VOLATILIDAD"
+        if i == n_rows - 1:
+            hv_override_last = is_hv and (comp_to_code.get(best_c) != "ALTA_VOLATILIDAD")
+        codes_out[i] = code_i
 
     meta_map = {
         "TENDENCIA_ALCISTA": ("Tendencia Alcista", 1.00, 1.00),
@@ -1109,24 +1311,15 @@ def detect_market_regimes_gmm(
         "ALTA_VOLATILIDAD": ("Alta Volatilidad", 0.50, 1.20),
     }
 
-    med_vol = float(np.median(cross_vol.values[:fit_end])) if fit_end > 0 else float(cross_vol.iloc[-1])
-    cv_q75 = cross_vol.rolling(180, min_periods=24).quantile(0.75).shift(1).fillna(med_vol)
-    codes_out: List[str] = []
-    for i in range(n_rows):
-        best_c = int(np.argmax(posteriors[i]))
-        code_i = comp_to_code.get(best_c, "MERCADO_LATERAL")
-        if float(cross_vol.iloc[i]) >= max(0.025, 1.35 * float(cv_q75.iloc[i])):
-            code_i = "ALTA_VOLATILIDAD"
-        codes_out.append(code_i)
-
-    last_p = np.clip(posteriors[-1], 1e-6, 1.0)
-    reg_raw = {k: 0.040 for k in meta_map}
+    last_p = np.clip(post_tail[-1], 0.0, 1.0)
+    last_p = last_p / max(float(np.sum(last_p)), 1e-12)
+    reg_raw = {k: 0.002 for k in meta_map}
     for comp_i, code_str in comp_to_code.items():
-        reg_raw[code_str] += float(last_p[comp_i] ** 0.28)
+        reg_raw[code_str] += float(last_p[comp_i])
     cur_code = codes_out[-1]
-    max_other = max(v for k, v in reg_raw.items() if k != cur_code)
-    if reg_raw[cur_code] <= max_other:
-        reg_raw[cur_code] = max_other * 1.35
+    if hv_override_last and cur_code == "ALTA_VOLATILIDAD":
+        max_other = max(v for k, v in reg_raw.items() if k != cur_code)
+        reg_raw[cur_code] = max(reg_raw[cur_code], max_other * 1.25)
     s_prob = sum(reg_raw.values()) or 1.0
     reg_probs = {k: round(v / s_prob, 4) for k, v in reg_raw.items()}
     diff_p = round(1.0 - sum(reg_probs.values()), 4)
@@ -1201,14 +1394,14 @@ def fit_supervised_3class_ensemble(
     X_seq: np.ndarray,
     y_cls3_seq: np.ndarray,
     y_ret_seq: np.ndarray,
-    purge_samples: int = 32,
+    purge_samples: int = 48,
     seed: int = 101,
 ) -> Dict[str, Any]:
     """
     Entrena el Ensemble Supervisado de 3 Probabilidades (Bajista=0, Lateral=1, Alcista=2)
     mediante validación cronológica con brecha de purga anti-solapamiento:
       - HistGradientBoostingClassifier & Regressor (algoritmo LightGBM nativo)
-      - MLPClassifier(32, 16) regularizado L2
+      - MLPClassifier(32, 16) regularizado L2 con early_stopping adaptativo
       - LogisticRegression L2 calibrada
     """
     X_arr = np.asarray(X_seq, dtype=float)
@@ -1216,7 +1409,7 @@ def fit_supervised_3class_ensemble(
     yr_arr = np.asarray(y_ret_seq, dtype=float)
     n_tot = len(X_arr)
     split_tr = max(36, int(n_tot * 0.74))
-    gap = min(max(4, int(purge_samples)), max(4, (n_tot - split_tr) // 3))
+    gap = min(max(4, int(purge_samples)), max(4, (n_tot - split_tr) // 2))
     val_start = min(n_tot - 10, split_tr + gap) if n_tot >= 60 else split_tr
 
     X_tr, yc_tr, yr_tr = X_arr[:split_tr], yc_arr[:split_tr], yr_arr[:split_tr]
@@ -1226,6 +1419,10 @@ def fit_supervised_3class_ensemble(
 
     scaler = StandardScaler()
     Xs_tr = scaler.fit_transform(X_tr)
+
+    uniq_tr = np.unique(yc_tr)
+    min_cls_tr = int(np.min(np.bincount(yc_tr))) if len(uniq_tr) >= 2 and np.min(uniq_tr) >= 0 else 0
+    use_es = len(Xs_tr) >= 160 and min_cls_tr >= 15
 
     hgb_clf = HistGradientBoostingClassifier(
         max_depth=4, learning_rate=0.045, max_iter=105,
@@ -1239,7 +1436,9 @@ def fit_supervised_3class_ensemble(
     )
     mlp_clf = MLPClassifier(
         hidden_layer_sizes=(32, 16), activation="tanh", alpha=3.2,
-        learning_rate_init=0.003, tol=1e-3, max_iter=550, early_stopping=False, random_state=seed,
+        learning_rate_init=0.003, tol=1e-3, max_iter=550,
+        early_stopping=use_es, validation_fraction=0.15 if use_es else 0.1,
+        n_iter_no_change=16, random_state=seed,
     )
     log_clf = LogisticRegression(C=0.40, tol=1e-3, max_iter=500, random_state=seed)
 
@@ -1316,11 +1515,13 @@ def govern_champion_challenger(
     challenger_bundle: Dict[str, Any],
     bar_tag: str,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Gobernanza Econométrica de Reestimación Fuera de Muestra (Walk-Forward OOS): adopta nuevos parámetros solo si mejoran o preservan calibración y esperanza matemática."""
+    """Gobernanza Econométrica Walk-Forward OOS con ancla High-Water Mark para evitar deriva degradativa (threshold creep)."""
     ch = dict(challenger_bundle)
     ch["trained_bar"] = bar_tag
     if champion_bundle is None:
         ch["version"] = 1
+        ch["best_oos_brier"] = round(float(ch.get("oos_brier_score", 1.0)), 4)
+        ch["best_oos_expectancy_pct"] = round(float(ch.get("oos_expectancy_pct", -99.0)), 3)
         decision = {
             "promoted": True,
             "active_version": 1,
@@ -1333,10 +1534,19 @@ def govern_champion_challenger(
     chall_brier = float(ch.get("oos_brier_score", 1.0))
     champ_exp = float(champion_bundle.get("oos_expectancy_pct", -99.0))
     chall_exp = float(ch.get("oos_expectancy_pct", -99.0))
-    promote = (chall_brier <= champ_brier + 0.004) and (chall_exp >= champ_exp - 0.08)
+    best_brier = float(champion_bundle.get("best_oos_brier", champ_brier))
+    best_exp = float(champion_bundle.get("best_oos_expectancy_pct", champ_exp))
+    promote = (
+        (chall_brier <= champ_brier + 0.004)
+        and (chall_exp >= champ_exp - 0.08)
+        and (chall_brier <= best_brier + 0.006)
+        and (chall_exp >= best_exp - 0.10)
+    )
     if promote:
         new_ver = int(champion_bundle.get("version", 1)) + 1
         ch["version"] = new_ver
+        ch["best_oos_brier"] = round(min(best_brier, chall_brier), 4)
+        ch["best_oos_expectancy_pct"] = round(max(best_exp, chall_exp), 3)
         decision = {
             "promoted": True,
             "active_version": new_ver,
@@ -1346,6 +1556,8 @@ def govern_champion_challenger(
         return ch, decision
 
     retained = dict(champion_bundle)
+    retained.setdefault("best_oos_brier", round(best_brier, 4))
+    retained.setdefault("best_oos_expectancy_pct", round(best_exp, 3))
     cur_ver = int(retained.get("version", 1))
     decision = {
         "promoted": False,
@@ -1396,12 +1608,16 @@ def evaluate_bot_d_exit_decision(
     peak_price: float,
     entry_price: float,
     atr_14: float,
+    ref_open_px: Optional[float] = None,
+    bars_held: int = 0,
+    max_horizon_bars: int = 6,
 ) -> Tuple[bool, Optional[str], float, float]:
     """
-    Evalúa el triple protocolo determinístico de salida de BOT D:
-      (1) Stop-Loss 1.45x ATR / Trailing Stop 1.30x ATR tras +1.10x ATR
-      (2) Take-Profit escalonado ATR
+    Evalúa el protocolo determinístico de salida de BOT D alineado con Triple-Barrera (h=6, TP=2.40x ATR, SL=1.45x ATR):
+      (1) Stop-Loss 1.45x ATR / Trailing Stop 1.30x ATR tras +1.25x ATR (usando pico pre-barra)
+      (2) Take-Profit objetivo ATR (2.4x ATR)
       (3) Giro de inferencia neuronal (Prob < 45% o pred < -0.2% junto con EMA9 < EMA21)
+      (4) Barrera vertical / expiración temporal tras `max_horizon_bars` si Prob < 52%
     Retorna: (debe_salir, etiqueta_accion, px_ejecucion, nuevo_sl)
     """
     new_sl = float(sl_price)
@@ -1415,12 +1631,17 @@ def evaluate_bot_d_exit_decision(
 
     if high_bar >= tp_price:
         px_exec = float(np.clip(tp_price, low_bar, high_bar))
-        return True, "TOMA DE BENEFICIO MLP (2.8x ATR)", px_exec, new_sl
+        return True, "TOMA DE BENEFICIO MLP (2.4x ATR)", px_exec, new_sl
 
+    causal_px = float(np.clip(ref_open_px if ref_open_px is not None else 0.5 * (low_bar + high_bar), low_bar, high_bar))
     nn_reversal = (prob_up < 0.45 or pred_ret < -0.002) and (e9 < e21)
     if nn_reversal:
-        px_exec = float(np.clip(0.5 * (low_bar + high_bar), low_bar, high_bar))
-        return True, "SALIDA POR GIRO DE SEÑAL MLP", px_exec, new_sl
+        return True, "SALIDA POR GIRO DE SEÑAL MLP", causal_px, new_sl
+
+    if max_horizon_bars > 0 and int(bars_held) >= int(max_horizon_bars):
+        if prob_up < 0.52:
+            return True, "SALIDA EXPIRACIÓN HORIZONTE MLP", causal_px, new_sl
+        new_sl = max(new_sl, entry_price * 1.0065)
 
     return False, None, 0.0, new_sl
 
@@ -1455,11 +1676,13 @@ def append_orders_sha256_chain(
     genesis_hash: str = GENESIS_HASH,
 ) -> Tuple[List[Dict[str, Any]], str]:
     """
-    Extiende de forma estrictamente aditiva (append-only) una cadena SHA-256 existente
-    conservando intactos los identificadores tx_id y firmas previas.
+    Extiende en complejidad O(K) de forma estrictamente aditiva (append-only) una cadena SHA-256
+    existente conservando intactos los identificadores tx_id y firmas previas sin clonar el historial.
     """
-    chain = [dict(o) for o in existing_chrono]
-    prev_h = str(chain[-1]["sha256"]) if chain else genesis_hash
+    prev_h = str(existing_chrono[-1]["sha256"]) if existing_chrono else genesis_hash
+    if not new_trades:
+        return list(existing_chrono), prev_h
+    chain = list(existing_chrono)
     next_seq = len(chain) + 1
     for offset, raw_tr in enumerate(new_trades):
         tr = dict(raw_tr)
@@ -1556,6 +1779,14 @@ def step_realtime_spot_protections(
             }
             pf["trades"].append(tr_out)
             emitted.append(tr_out)
+            if px_exec <= ep and bot_id == "bot_a":
+                pf.setdefault("sl_cooldown_step", {})[c] = int(pf.get("bar_step_a", 0)) + 8
+                try:
+                    pf.setdefault("sl_cooldown_until_utc", {})[c] = (
+                        pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=2)
+                    ).strftime("%Y-%m-%d %H:%M")
+                except Exception:
+                    pass
             units[c] = 0.0
             sl_map[c] = 0.0
             tp_map[c] = 0.0
@@ -1593,7 +1824,9 @@ def step_realtime_spot_protections(
         else:
             if partial_tp_atr > 0.0 and (not partial_map.get(c, False)):
                 part_target = ep + partial_tp_atr * atr_v
-                if px >= part_target and (qty * px) >= 95.0:
+                part_notional_rt = qty * partial_tp_frac * px
+                rem_notional_rt = qty * (1.0 - partial_tp_frac) * px
+                if px >= part_target and part_notional_rt >= 12.0 and rem_notional_rt >= 12.0:
                     qty_part = qty * partial_tp_frac
                     px_exec = fmt_px_dec(px)
                     gross_p = qty_part * px_exec
@@ -1695,6 +1928,15 @@ def step_realtime_futures_protections(
                 }
                 pf_c["trades"].append(tr_out)
                 emitted.append(tr_out)
+                if hit_sl and not hit_tp and px_exec <= ep:
+                    pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + 3
+                    try:
+                        pf_c.setdefault("sl_cooldown_until", {})[c] = {
+                            "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=8)).strftime("%Y-%m-%d %H:%M"),
+                            "dir": 1,
+                        }
+                    except Exception:
+                        pass
                 units_c[c] = 0.0
                 sl_c[c] = 0.0
                 tp_c[c] = 0.0
@@ -1731,6 +1973,15 @@ def step_realtime_futures_protections(
                 }
                 pf_c["trades"].append(tr_out)
                 emitted.append(tr_out)
+                if hit_sl_s and not hit_tp_s and px_exec >= ep:
+                    pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + 3
+                    try:
+                        pf_c.setdefault("sl_cooldown_until", {})[c] = {
+                            "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=8)).strftime("%Y-%m-%d %H:%M"),
+                            "dir": -1,
+                        }
+                    except Exception:
+                        pass
                 units_c[c] = 0.0
                 sl_c[c] = 0.0
                 tp_c[c] = 0.0

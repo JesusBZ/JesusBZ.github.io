@@ -32,6 +32,7 @@ from src.data_ingestion.okx_bybit_client import COIN_NAMES, MultiExchangeCryptoO
 from src.strategies.quant_bots_rules import (
     BotAConfig,
     RiskGatekeeperConfig,
+    build_ta_feature_tensor,
     calc_adx_di,
     calc_atr,
     calc_futures_account_state,
@@ -692,7 +693,7 @@ def _run_bots_c_d(
     rsi_accel_4h = struct_4h["rsi_accel"]
     btc_rel_4h = struct_4h["btc_rel"]
     tb_labels_4h, tb_rets_4h = compute_triple_barrier_labels(
-        close_4h, high_4h, low_4h, atr_4h, horizon=4, tp_atr_mult=1.80, sl_atr_mult=1.40, roundtrip_fee=SETTINGS.spot_fee_rate * 2.0
+        close_4h, high_4h, low_4h, atr_4h, horizon=6, tp_atr_mult=2.40, sl_atr_mult=1.45, roundtrip_fee=SETTINGS.spot_fee_rate * 2.0
     )
 
     reg_series_4h = _build_causal_rolling_regimes(close_4h, adx_4h, refit_step=42, warmup=200, lookback=960, seed=42)
@@ -725,37 +726,25 @@ def _run_bots_c_d(
         "trades": [],
     }
 
-    # Pre-extraer tabla de features para entrenamiento O(1) en refits cada 180 barras 4H
-    feat_rows_by_bar: Dict[int, Tuple[List[np.ndarray], List[int], List[float]]] = {}
-    for ii in range(205, len(close_4h)):
-        x_list, yc_list, yr_list = [], [], []
-        for c in coins:
-            cls_v = tb_labels_4h.iloc[ii][c]
-            ret_v = tb_rets_4h.iloc[ii][c]
-            if not (np.isnan(cls_v) or np.isnan(ret_v)):
-                x_list.append(
-                    extract_ta_features_row(
-                        ii, c, ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h,
-                        roc12_4h, roc24_4h, macd_h_4h, rsi_4h, stoch_4h, vol_rel_4h,
-                        obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
-                        range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
-                    )
-                )
-                yc_list.append(int(cls_v))
-                yr_list.append(float(ret_v))
-        if x_list:
-            feat_rows_by_bar[ii] = (x_list, yc_list, yr_list)
+    feat_tensor_4h = build_ta_feature_tensor(
+        ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h, roc12_4h, roc24_4h, macd_h_4h,
+        rsi_4h, stoch_4h, vol_rel_4h, obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
+        range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
+    )
+    lbl_np_4h = tb_labels_4h.to_numpy(dtype=float)
+    ret_np_4h = tb_rets_4h.to_numpy(dtype=float)
+    purge_val = 6 * max(1, len(coins))
 
     def _fit_champ(up_to_bar: int, prev_champ: Optional[Dict[str, Any]], tag: str) -> Dict[str, Any]:
-        xs, ycs, yrs = [], [], []
-        for ii in range(max(205, up_to_bar - 600), up_to_bar - 5):
-            row = feat_rows_by_bar.get(ii)
-            if row is not None:
-                xs.extend(row[0])
-                ycs.extend(row[1])
-                yrs.extend(row[2])
+        s_b = max(205, up_to_bar - 600)
+        e_b = max(s_b + 1, up_to_bar - 7)
+        x_flat = feat_tensor_4h[s_b:e_b].reshape(-1, feat_tensor_4h.shape[-1])
+        yc_flat = lbl_np_4h[s_b:e_b].reshape(-1)
+        yr_flat = ret_np_4h[s_b:e_b].reshape(-1)
+        valid_m = np.isfinite(yc_flat) & np.isfinite(yr_flat)
         chall = fit_supervised_3class_ensemble(
-            np.asarray(xs[-3600:]), np.asarray(ycs[-3600:]), np.asarray(yrs[-3600:]), purge_samples=32, seed=101
+            x_flat[valid_m][-3600:], yc_flat[valid_m].astype(int)[-3600:], yr_flat[valid_m][-3600:],
+            purge_samples=purge_val, seed=101,
         )
         champ, _ = govern_champion_challenger(prev_champ, chall, tag)
         return champ

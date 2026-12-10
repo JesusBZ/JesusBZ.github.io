@@ -62,6 +62,7 @@ from src.strategies.quant_bots_rules import (
     RiskGatekeeperConfig,
     advance_drawdown_guard_state,
     append_orders_sha256_chain,
+    build_ta_feature_tensor,
     calc_adx_di,
     calc_atr,
     calc_futures_account_state,
@@ -107,6 +108,7 @@ logger = logging.getLogger(__name__)
 logger.addFilter(SecretRedactingFilter())
 
 LAST_CYCLE_ERROR: str = ""
+_BG_ML_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
 
 def run_5y_four_methods_backtest(
@@ -756,9 +758,13 @@ def _step_bot_c_closed_bar(
     obv_4h: Optional[pd.DataFrame] = None,
     regime_series_4h: Optional[pd.Series] = None,
     gatekeeper_cfg: RiskGatekeeperConfig = RiskGatekeeperConfig(),
+    spread_bps_map: Optional[Dict[str, float]] = None,
+    cross_bps_map: Optional[Dict[str, float]] = None,
+    btc_corr_4h: Optional[pd.DataFrame] = None,
 ) -> List[Dict[str, Any]]:
     emitted: List[Dict[str, Any]] = []
     ts = close_4h.index[idx_i]
+    ts_str_c = ts.strftime("%Y-%m-%d %H:%M")
     prev_ts = close_4h.index[idx_i - 1]
     prev_eq_c = float(pf_c["eq_curve"][-1])
     bar_step = int(pf_c.get("bar_step", 0)) + 1
@@ -773,6 +779,7 @@ def _step_bot_c_closed_bar(
     tp_c = pf_c.setdefault("tp", {c: 0.0 for c in coins})
     peak_c = pf_c.setdefault("peak", {c: 0.0 for c in coins})
     cooldown_step = pf_c.setdefault("cooldown_step", {c: -1 for c in coins})
+    sl_cd_until = pf_c.setdefault("sl_cooldown_until", {})
 
     if ts.hour % 8 == 0:
         for j, c in enumerate(coins):
@@ -895,12 +902,16 @@ def _step_bot_c_closed_bar(
         eq_ref, gross_ref, _ = calc_futures_account_state(units_c, entry_c, realized_cash_c, close_4h.loc[prev_ts].to_dict())
         eq_ref = max(250.0, eq_ref)
         cur_wc = np.array([(float(units_c[c]) * float(close_4h.loc[prev_ts, c])) / eq_ref for c in coins])
+        avg_sp_c = float(np.mean(list(spread_bps_map.values()))) if spread_bps_map else 1.0
+        avg_cx_c = float(np.mean(list(cross_bps_map.values()))) if cross_bps_map else 2.0
         gate_c = evaluate_risk_gatekeeper(
             pf_c["eq_curve"], prev_eq_c, gross_ref / max(eq_ref, 1.0), 1.08,
+            spread_bps=avg_sp_c, cross_exchange_bps=avg_cx_c,
             regime_info={"risk_multiplier": 0.65 if reg_code_c == "ALTA_VOLATILIDAD" else 1.0},
             rr_ratio=1.60, cfg=gatekeeper_cfg, dd_guard=dd_guard_c,
         )
 
+        btc_corr_vec = btc_corr_4h.loc[prev_ts].values if (btc_corr_4h is not None and prev_ts in btc_corr_4h.index) else None
         wc = step_bot_c_futures(
             px_v, e21_v, e55_v, r24_v, mh_v, pb_v, adx_v, pdi_v, mdi_v, atr_v,
             max_gross_leverage=0.70,
@@ -909,6 +920,7 @@ def _step_bot_c_closed_bar(
             oi_vol_ratio=oi_vol_ratio_vec,
             obv_v=obv_v,
             regime_code=reg_code_c,
+            btc_corr_v=btc_corr_vec,
         )
         if dd_guard_c["halted"]:
             wc = np.zeros(len(coins))
@@ -921,7 +933,14 @@ def _step_bot_c_closed_bar(
         )
         if float(np.sum(np.abs(wc - cur_wc))) >= 0.28 or force_exit_c or has_fresh_open_c:
             for j, c in enumerate(coins):
-                if bar_step < int(cooldown_step.get(c, -1)) and abs(float(units_c[c])) <= 1e-9:
+                cd_info = sl_cd_until.get(c)
+                dir_cand = 1 if wc[j] > 1e-9 else (-1 if wc[j] < -1e-9 else 0)
+                rt_cd_active = (
+                    isinstance(cd_info, dict)
+                    and str(cd_info.get("until", "")) > ts_str_c
+                    and int(cd_info.get("dir", 0)) == dir_cand
+                )
+                if (bar_step < int(cooldown_step.get(c, -1)) or rt_cd_active) and abs(float(units_c[c])) <= 1e-9:
                     continue
                 b_lo = float(low_4h.loc[ts, c])
                 b_hi = float(high_4h.loc[ts, c])
@@ -936,6 +955,8 @@ def _step_bot_c_closed_bar(
                     if abs(delta_notional) >= 140.0:
                         sign_s = 1.0 if float(units_c[c]) > 0 else -1.0
                         if delta_notional * float(units_c[c]) > 0:
+                            if not gate_c["approved"]:
+                                continue
                             delta_u = delta_notional / px_exec
                             fee_d = abs(delta_notional) * SETTINGS.futures_fee_rate
                             realized_cash_c -= fee_d
@@ -1024,7 +1045,7 @@ def _step_bot_c_closed_bar(
                         pf_c["trades"].append(tr_cls)
                         emitted.append(tr_cls)
 
-                    if abs(target_notional) >= 42.0:
+                    if abs(target_notional) >= 42.0 and gate_c["approved"] and not rt_cd_active:
                         fee_open = abs(target_notional) * SETTINGS.futures_fee_rate
                         realized_cash_c -= fee_open
                         pf_c["fees_cum"] = float(pf_c["fees_cum"]) + fee_open
@@ -1106,15 +1127,24 @@ def _step_bot_d_closed_bar(
         bar_reg_probs = {k: 0.10 for k in ("TENDENCIA_ALCISTA", "MERCADO_LATERAL", "TENDENCIA_BAJISTA", "ALTA_VOLATILIDAD")}
         bar_reg_probs[reg_code_d] = 0.70
 
-    X_now_4h = np.array([
-        extract_ta_features_row(
-            idx_i - 1, c, ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h,
-            roc12_4h, roc24_4h, macd_h_4h, rsi_4h, stoch_4h, vol_rel_4h,
-            obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
-            range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
-        )
-        for c in coins
-    ])
+    X_now_4h = build_ta_feature_tensor(
+        ema9_4h.iloc[idx_i - 1 : idx_i],
+        ema21_4h.iloc[idx_i - 1 : idx_i],
+        ema55_4h.iloc[idx_i - 1 : idx_i],
+        bb_pctb_4h.iloc[idx_i - 1 : idx_i],
+        bb_bw_4h.iloc[idx_i - 1 : idx_i],
+        roc12_4h.iloc[idx_i - 1 : idx_i],
+        roc24_4h.iloc[idx_i - 1 : idx_i],
+        macd_h_4h.iloc[idx_i - 1 : idx_i],
+        rsi_4h.iloc[idx_i - 1 : idx_i],
+        stoch_4h.iloc[idx_i - 1 : idx_i],
+        vol_rel_4h.iloc[idx_i - 1 : idx_i],
+        obv_slope_df=(obv_4h.iloc[idx_i - 1 : idx_i] if obv_4h is not None else None),
+        ema200_dist_df=(ema200_dist_4h.iloc[idx_i - 1 : idx_i] if ema200_dist_4h is not None else None),
+        range_pos_df=(range_pos_4h.iloc[idx_i - 1 : idx_i] if range_pos_4h is not None else None),
+        btc_rel_df=(btc_rel_4h.iloc[idx_i - 1 : idx_i] if btc_rel_4h is not None else None),
+        rsi_accel_df=(rsi_accel_4h.iloc[idx_i - 1 : idx_i] if rsi_accel_4h is not None else None),
+    )[0]
     ens_out = predict_supervised_3class_ensemble(ensemble_bundle, X_now_4h, regime_probs=bar_reg_probs)
     prob_bull_d = ens_out["prob_bull"]
     prob_flat_d = ens_out["prob_flat"]
@@ -1127,6 +1157,7 @@ def _step_bot_d_closed_bar(
     entry_fee_d = pf_d.setdefault("entry_fee", {c: 0.0 for c in coins})
     partial_d = pf_d.setdefault("partial_taken", {c: False for c in coins})
     peak_d = pf_d.setdefault("peak", {c: 0.0 for c in coins})
+    bars_held_d = pf_d.setdefault("bars_held", {c: 0 for c in coins})
     sl_d = pf_d["sl"]
     tp_d = pf_d["tp"]
     dd_guard_d = advance_drawdown_guard_state(
@@ -1155,8 +1186,10 @@ def _step_bot_d_closed_bar(
 
         if float(units_d[c]) > 0.0:
             dir_prob_up = p_up / max(p_up + p_dn, 1e-6)
+            cur_held_d = int(bars_held_d.get(c, 0)) + 1
             should_exit, act_d, px_exec, new_sl = evaluate_bot_d_exit_decision(
-                dir_prob_up, p_r, e9_v, e21_v, b_lo, b_hi, float(sl_d[c]), float(tp_d[c]), float(peak_d[c]), float(entry_d[c]), atr_v
+                dir_prob_up, p_r, e9_v, e21_v, b_lo, b_hi, float(sl_d[c]), float(tp_d[c]), float(peak_d[c]), float(entry_d[c]), atr_v,
+                ref_open_px=float(open_4h.loc[ts, c]), bars_held=cur_held_d, max_horizon_bars=6,
             )
             sl_d[c] = new_sl
             if should_exit and act_d:
@@ -1186,10 +1219,14 @@ def _step_bot_d_closed_bar(
                 entry_fee_d[c] = 0.0
                 partial_d[c] = False
                 peak_d[c] = 0.0
+                bars_held_d[c] = 0
             else:
+                bars_held_d[c] = cur_held_d
                 part_target_d = float(entry_d[c]) + 1.35 * atr_v
                 qty_cur = float(units_d[c])
-                if (not partial_d.get(c, False)) and (b_hi >= part_target_d) and (qty_cur * part_target_d >= 95.0):
+                part_usd_d = qty_cur * 0.45 * part_target_d
+                rem_usd_d = qty_cur * 0.55 * part_target_d
+                if (not partial_d.get(c, False)) and (b_hi >= part_target_d) and (part_usd_d >= 12.0) and (rem_usd_d >= 12.0):
                     qty_p = qty_cur * 0.45
                     px_p = float(np.clip(part_target_d, b_lo, b_hi))
                     gross_p = qty_p * px_p
@@ -1254,11 +1291,12 @@ def _step_bot_d_closed_bar(
             eq_est_d = cash_d + invested_d
             sp_bps = float(spread_bps_map.get(c, 1.0)) if spread_bps_map else 1.0
             cx_bps = float(cross_bps_map.get(c, 2.0)) if cross_bps_map else 2.0
+            tp_atr_ratio = round(2.40 / 1.45, 4)
             gate_d = evaluate_risk_gatekeeper(
                 pf_d["eq_curve"], prev_eq_d, invested_d / max(eq_est_d, 1.0), 0.74,
                 spread_bps=sp_bps, cross_exchange_bps=cx_bps,
                 regime_info={"risk_multiplier": reg_mult_d, "sl_atr_buffer": sl_buf_d},
-                rr_ratio=2.15 if nn_trend_ok else 2.05,
+                rr_ratio=tp_atr_ratio,
                 cfg=gatekeeper_cfg,
                 dd_guard=dd_guard_d,
             )
@@ -1282,8 +1320,9 @@ def _step_bot_d_closed_bar(
                         entry_fee_d[c] = fee
                         partial_d[c] = False
                         peak_d[c] = px_exec
+                        bars_held_d[c] = 0
                         sl_d[c] = px_exec * (1.0 - stop_dist_d)
-                        tp_mult = 2.15
+                        tp_mult = tp_atr_ratio
                         tp_d[c] = px_exec * (1.0 + tp_mult * stop_dist_d)
                         act_d_in = "COMPRA ENSEMBLE TRIPLE-BARRERA" if nn_trend_ok else "COMPRA REBOTE BOLLINGER ENSEMBLE"
                         tr_bd = {
@@ -1323,6 +1362,19 @@ def _sanitize_portfolio_for_json(pf: Dict[str, Any], coins: List[str]) -> Dict[s
         out["cooldown_step"] = {c: int(out["cooldown_step"].get(c, -1)) for c in coins}
     if "sl_cooldown_step" in out and isinstance(out["sl_cooldown_step"], dict):
         out["sl_cooldown_step"] = {c: int(out["sl_cooldown_step"].get(c, -1)) for c in coins}
+    if "sl_cooldown_until_utc" in out and isinstance(out["sl_cooldown_until_utc"], dict):
+        out["sl_cooldown_until_utc"] = {c: str(out["sl_cooldown_until_utc"].get(c, "")) for c in coins}
+    if "bars_held" in out and isinstance(out["bars_held"], dict):
+        out["bars_held"] = {c: int(out["bars_held"].get(c, 0)) for c in coins}
+    if "sl_cooldown_until" in out and isinstance(out["sl_cooldown_until"], dict):
+        out["sl_cooldown_until"] = {
+            c: {
+                "until": str((out["sl_cooldown_until"].get(c) or {}).get("until", "")),
+                "dir": int((out["sl_cooldown_until"].get(c) or {}).get("dir", 0)),
+            }
+            for c in coins
+            if isinstance(out["sl_cooldown_until"].get(c), dict)
+        }
     for num_key in ("cash_usd", "realized_cash_c", "fees_cum", "day_anchor_eq"):
         if num_key in out and out[num_key] is not None:
             out[num_key] = round(float(out[num_key]), 6)
@@ -1509,6 +1561,7 @@ def run_four_algorithmic_bots(
         regimes_4h = ind_4h["regimes_4h"]
         tb_labels_4h = ind_4h["tb_labels_4h"]
         tb_rets_4h = ind_4h["tb_rets_4h"]
+        feat_tensor_4h = ind_4h["feat_tensor_4h"]
     else:
         close_4h = pd.DataFrame({c: candles_4h[c]["close"] for c in coins}).ffill().dropna()
         open_4h = pd.DataFrame({c: candles_4h[c]["open"] for c in coins}).reindex(close_4h.index).ffill()
@@ -1547,7 +1600,12 @@ def run_four_algorithmic_bots(
         btc_rel_4h = struct_4h["btc_rel"]
         regimes_4h = detect_market_regimes_gmm(close_4h.iloc[:-1], adx_4h.iloc[:-1], btc_col="BTC", seed=42)
         tb_labels_4h, tb_rets_4h = compute_triple_barrier_labels(
-            close_4h, high_4h, low_4h, atr_4h, horizon=4, tp_atr_mult=1.80, sl_atr_mult=1.40, roundtrip_fee=SETTINGS.spot_fee_rate * 2.0
+            close_4h, high_4h, low_4h, atr_4h, horizon=6, tp_atr_mult=2.40, sl_atr_mult=1.45, roundtrip_fee=SETTINGS.spot_fee_rate * 2.0
+        )
+        feat_tensor_4h = build_ta_feature_tensor(
+            ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h, roc12_4h, roc24_4h, macd_h_4h,
+            rsi_4h, stoch_4h, vol_rel_4h, obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
+            range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
         )
 
         if cache_bucket is not None:
@@ -1562,6 +1620,7 @@ def run_four_algorithmic_bots(
                 "obv_4h": obv_4h, "ema200_dist_4h": ema200_dist_4h, "range_pos_4h": range_pos_4h,
                 "rsi_accel_4h": rsi_accel_4h, "btc_corr_4h": btc_corr_4h, "btc_rel_4h": btc_rel_4h,
                 "regimes_4h": regimes_4h, "tb_labels_4h": tb_labels_4h, "tb_rets_4h": tb_rets_4h,
+                "feat_tensor_4h": feat_tensor_4h,
             }
 
     # =========================================================================
@@ -1649,39 +1708,8 @@ def run_four_algorithmic_bots(
     reg_15m_aligned = reg_series_4h.reindex(close_15m.index, method="ffill").fillna("MERCADO_LATERAL")
     reg_mult_map = {"TENDENCIA_ALCISTA": 1.0, "MERCADO_LATERAL": 0.78, "TENDENCIA_BAJISTA": 0.60, "ALTA_VOLATILIDAD": 0.50}
 
-    ens_cache_key = (key_4h, len(close_4h))
-    if cache_bucket is not None and cache_bucket.get("ens_4h_key") == ens_cache_key and "ens_4h_models" in cache_bucket:
-        live_champ_bundle, live_gov_decision = cache_bucket["ens_4h_models"]
-    else:
-        prev_champ = cache_bucket.get("ens_4h_models", (None, None))[0] if cache_bucket is not None else None
-        X_all_4h, yc_all_4h, yr_all_4h = [], [], []
-        train_lim_4h = max(40, len(close_4h) - 5)
-        for ii in range(35, train_lim_4h):
-            for c in coins:
-                cls_v = tb_labels_4h.iloc[ii][c]
-                ret_v = tb_rets_4h.iloc[ii][c]
-                if not (np.isnan(cls_v) or np.isnan(ret_v)):
-                    X_all_4h.append(
-                        extract_ta_features_row(
-                            ii, c, ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h,
-                            roc12_4h, roc24_4h, macd_h_4h, rsi_4h, stoch_4h, vol_rel_4h,
-                            obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
-                            range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
-                        )
-                    )
-                    yc_all_4h.append(int(cls_v))
-                    yr_all_4h.append(float(ret_v))
-        challenger_bundle = fit_supervised_3class_ensemble(
-            np.asarray(X_all_4h[-3600:]), np.asarray(yc_all_4h[-3600:]), np.asarray(yr_all_4h[-3600:]),
-            purge_samples=32, seed=101,
-        )
-        live_champ_bundle, live_gov_decision = govern_champion_challenger(prev_champ, challenger_bundle, key_4h)
-        if cache_bucket is not None:
-            cache_bucket["ens_4h_key"] = ens_cache_key
-            cache_bucket["ens_4h_models"] = (live_champ_bundle, live_gov_decision)
-
     # =========================================================================
-    # CARGA O INICIALIZACIÓN DEL LIBRO MAYOR PERSISTENTE DE ESTADO (v4_hybrid_3tier)
+    # CARGA TEMPRANA DEL LEDGER Y ENTRENAMIENTO VECTORIZADO EN SEGUNDO PLANO
     # =========================================================================
     disk_state: Dict[str, Any] = {}
     if ledger_path.exists():
@@ -1689,6 +1717,70 @@ def run_four_algorithmic_bots(
             disk_state = json.loads(ledger_path.read_text(encoding="utf-8"))
         except Exception:
             disk_state = {}
+
+    purge_samples_4h = 6 * max(1, len(coins))
+    lbl_np_4h = tb_labels_4h.to_numpy(dtype=float)
+    ret_np_4h = tb_rets_4h.to_numpy(dtype=float)
+
+    def _slice_xy_4h(s_bar: int, e_bar: int, max_rows: int = 3600) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        e_lim = max(s_bar + 1, min(e_bar, len(close_4h)))
+        x_flat = feat_tensor_4h[s_bar:e_lim].reshape(-1, feat_tensor_4h.shape[-1])
+        yc_flat = lbl_np_4h[s_bar:e_lim].reshape(-1)
+        yr_flat = ret_np_4h[s_bar:e_lim].reshape(-1)
+        valid_m = np.isfinite(yc_flat) & np.isfinite(yr_flat)
+        return x_flat[valid_m][-max_rows:], yc_flat[valid_m].astype(int)[-max_rows:], yr_flat[valid_m][-max_rows:]
+
+    ens_cache_key = (key_4h, len(close_4h))
+    prev_champ = cache_bucket.get("ens_4h_models", (None, None))[0] if cache_bucket is not None else None
+    if cache_bucket is not None and "ens_4h_future" in cache_bucket:
+        fut_ml = cache_bucket["ens_4h_future"]
+        if fut_ml.done():
+            cache_bucket.pop("ens_4h_future", None)
+            pend_key = cache_bucket.pop("ens_4h_pending_key", ens_cache_key)
+            try:
+                chall_bg = fut_ml.result()
+                live_champ_bundle, live_gov_decision = govern_champion_challenger(prev_champ, chall_bg, pend_key[0])
+                cache_bucket["ens_4h_key"] = pend_key
+                cache_bucket["ens_4h_models"] = (live_champ_bundle, live_gov_decision)
+                prev_champ = live_champ_bundle
+            except Exception as exc_bg:
+                logger.warning("Reentrenamiento ML en segundo plano omitido: %s", exc_bg)
+
+    if cache_bucket is not None and cache_bucket.get("ens_4h_key") == ens_cache_key and "ens_4h_models" in cache_bucket:
+        live_champ_bundle, live_gov_decision = cache_bucket["ens_4h_models"]
+    elif cache_bucket is not None and prev_champ is not None:
+        live_champ_bundle, live_gov_decision = cache_bucket["ens_4h_models"]
+        if "ens_4h_future" not in cache_bucket:
+            X_bg, yc_bg, yr_bg = _slice_xy_4h(35, max(40, len(close_4h) - 7))
+            cache_bucket["ens_4h_pending_key"] = ens_cache_key
+            cache_bucket["ens_4h_future"] = _BG_ML_EXECUTOR.submit(
+                fit_supervised_3class_ensemble, X_bg, yc_bg, yr_bg, purge_samples_4h, 101
+            )
+    else:
+        X_tr_4h, yc_tr_4h, yr_tr_4h = _slice_xy_4h(35, max(40, len(close_4h) - 7))
+        challenger_bundle = fit_supervised_3class_ensemble(
+            X_tr_4h, yc_tr_4h, yr_tr_4h, purge_samples=purge_samples_4h, seed=101,
+        )
+        live_champ_bundle, live_gov_decision = govern_champion_challenger(None, challenger_bundle, key_4h)
+        disk_gov = ((disk_state.get("portfolios") or {}).get("bot_d") or {}).get("gov_meta")
+        if isinstance(disk_gov, dict) and int(disk_gov.get("version", 0)) >= 1:
+            live_champ_bundle["version"] = int(disk_gov["version"])
+            live_champ_bundle["best_oos_brier"] = round(
+                min(float(live_champ_bundle["oos_brier_score"]), float(disk_gov.get("best_oos_brier", disk_gov.get("oos_brier_score", 1.0)))),
+                4,
+            )
+            live_champ_bundle["best_oos_expectancy_pct"] = round(
+                max(float(live_champ_bundle["oos_expectancy_pct"]), float(disk_gov.get("best_oos_expectancy_pct", disk_gov.get("oos_expectancy_pct", -99.0)))),
+                3,
+            )
+            live_gov_decision["active_version"] = live_champ_bundle["version"]
+            live_gov_decision["reason"] = (
+                f"Especificación Rev. {live_champ_bundle['version']} sincronizada "
+                f"(Brier {live_champ_bundle['oos_brier_score']:.4f} · E[R] {live_champ_bundle['oos_expectancy_pct']:+.3f}%)"
+            )
+        if cache_bucket is not None:
+            cache_bucket["ens_4h_key"] = ens_cache_key
+            cache_bucket["ens_4h_models"] = (live_champ_bundle, live_gov_decision)
 
     min_15m_window_str = close_15m.index[min(30, len(close_15m) - 1)].strftime("%Y-%m-%d %H:%M")
     has_valid_state = False
@@ -1762,6 +1854,8 @@ def run_four_algorithmic_bots(
                 ema200_dist_prev=ema200_dist_15m.loc[p_ts].to_dict(),
                 regime_code=reg_a_i,
                 risk_mult=reg_mult_map.get(reg_a_i, 0.85),
+                cross_bps_map=cross_bps_map,
+                gatekeeper_cfg=gatekeeper_cfg,
             )
             pf_a["dates"].append(ts.strftime("%Y-%m-%d %H:%M"))
         last_closed_15m = close_15m.index[-1]
@@ -1819,29 +1913,14 @@ def run_four_algorithmic_bots(
                 ema21_4h, ema55_4h, roc24_4h, macd_h_4h, bb_pctb_4h,
                 adx_4h, pdi_4h, mdi_4h, atr_4h, vol_rel_4h, fr_vec_c,
                 oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
-                gatekeeper_cfg=gatekeeper_cfg,
+                gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
+                cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h,
             )
 
-        X_d_hist, yc_d_hist, yr_d_hist = [], [], []
         train_start_4h = 55 if eval_start_4h > 90 else 20
-        for ii in range(train_start_4h, eval_start_4h - 5):
-            for c in coins:
-                cls_v = tb_labels_4h.iloc[ii][c]
-                ret_v = tb_rets_4h.iloc[ii][c]
-                if not (np.isnan(cls_v) or np.isnan(ret_v)):
-                    X_d_hist.append(
-                        extract_ta_features_row(
-                            ii, c, ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h,
-                            roc12_4h, roc24_4h, macd_h_4h, rsi_4h, stoch_4h, vol_rel_4h,
-                            obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
-                            range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
-                        )
-                    )
-                    yc_d_hist.append(int(cls_v))
-                    yr_d_hist.append(float(ret_v))
+        X_d_hist, yc_d_hist, yr_d_hist = _slice_xy_4h(train_start_4h, eval_start_4h - 7)
         champ_d = fit_supervised_3class_ensemble(
-            np.asarray(X_d_hist[-3600:]), np.asarray(yc_d_hist[-3600:]), np.asarray(yr_d_hist[-3600:]),
-            purge_samples=32, seed=101,
+            X_d_hist, yc_d_hist, yr_d_hist, purge_samples=purge_samples_4h, seed=101,
         )
         champ_d, gov_d = govern_champion_challenger(None, champ_d, close_4h.index[eval_start_4h - 1].strftime("%Y-%m-%d %H:%M"))
         pf_d: Dict[str, Any] = {
@@ -1865,8 +1944,10 @@ def run_four_algorithmic_bots(
                 "version": int(champ_d.get("version", 1)),
                 "oos_brier_score": champ_d.get("oos_brier_score", 0.0),
                 "oos_expectancy_pct": champ_d.get("oos_expectancy_pct", 0.0),
+                "best_oos_brier": champ_d.get("best_oos_brier", champ_d.get("oos_brier_score", 0.0)),
+                "best_oos_expectancy_pct": champ_d.get("best_oos_expectancy_pct", champ_d.get("oos_expectancy_pct", 0.0)),
                 "train_samples": champ_d.get("train_samples", 0),
-                "purged_gap": champ_d.get("purged_gap", 32),
+                "purged_gap": champ_d.get("purged_gap", purge_samples_4h),
                 "reason": gov_d["reason"],
             },
         }
@@ -1878,35 +1959,19 @@ def run_four_algorithmic_bots(
         }
         for idx_i in range(eval_start_4h, len(close_4h)):
             if (idx_i - eval_start_4h) > 0 and (idx_i - eval_start_4h) % 60 == 0:
-                X_inc = list(X_d_hist[-3000:])
-                yc_inc = list(yc_d_hist[-3000:])
-                yr_inc = list(yr_d_hist[-3000:])
-                for kk in range(eval_start_4h, idx_i - 5):
-                    for c in coins:
-                        cls_v = tb_labels_4h.iloc[kk][c]
-                        ret_v = tb_rets_4h.iloc[kk][c]
-                        if not (np.isnan(cls_v) or np.isnan(ret_v)):
-                            X_inc.append(
-                                extract_ta_features_row(
-                                    kk, c, ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h,
-                                    roc12_4h, roc24_4h, macd_h_4h, rsi_4h, stoch_4h, vol_rel_4h,
-                                    obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
-                                    range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
-                                )
-                            )
-                            yc_inc.append(int(cls_v))
-                            yr_inc.append(float(ret_v))
+                X_inc, yc_inc, yr_inc = _slice_xy_4h(train_start_4h, idx_i - 7)
                 chall_i = fit_supervised_3class_ensemble(
-                    np.asarray(X_inc[-3600:]), np.asarray(yc_inc[-3600:]), np.asarray(yr_inc[-3600:]),
-                    purge_samples=32, seed=101,
+                    X_inc, yc_inc, yr_inc, purge_samples=purge_samples_4h, seed=101,
                 )
                 champ_d, gov_d = govern_champion_challenger(champ_d, chall_i, close_4h.index[idx_i - 1].strftime("%Y-%m-%d %H:%M"))
                 pf_d["gov_meta"] = {
                     "version": int(champ_d.get("version", 1)),
                     "oos_brier_score": champ_d.get("oos_brier_score", 0.0),
                     "oos_expectancy_pct": champ_d.get("oos_expectancy_pct", 0.0),
+                    "best_oos_brier": champ_d.get("best_oos_brier", champ_d.get("oos_brier_score", 0.0)),
+                    "best_oos_expectancy_pct": champ_d.get("best_oos_expectancy_pct", champ_d.get("oos_expectancy_pct", 0.0)),
                     "train_samples": champ_d.get("train_samples", 0),
-                    "purged_gap": champ_d.get("purged_gap", 32),
+                    "purged_gap": champ_d.get("purged_gap", purge_samples_4h),
                     "reason": gov_d["reason"],
                 }
             _, last_ens_out = _step_bot_d_closed_bar(
@@ -1968,15 +2033,30 @@ def run_four_algorithmic_bots(
             pf_obj["trades"] = [dict(t) for t in (pf_obj.get("trades") or [])]
         if isinstance(pf_a.get("cur_day"), str) and pf_a["cur_day"]:
             pf_a["cur_day"] = pd.Timestamp(pf_a["cur_day"]).date()
+        if "sl_cooldown_until_utc" in pf_a and isinstance(pf_a["sl_cooldown_until_utc"], dict):
+            pf_a["sl_cooldown_until_utc"] = {c: str(pf_a["sl_cooldown_until_utc"].get(c, "")) for c in coins}
         if "cooldown_step" in pf_c and isinstance(pf_c["cooldown_step"], dict):
             pf_c["cooldown_step"] = {c: int(pf_c["cooldown_step"].get(c, -1)) for c in coins}
+        if "sl_cooldown_until" in pf_c and isinstance(pf_c["sl_cooldown_until"], dict):
+            pf_c["sl_cooldown_until"] = {
+                c: {
+                    "until": str((pf_c["sl_cooldown_until"].get(c) or {}).get("until", "")),
+                    "dir": int((pf_c["sl_cooldown_until"].get(c) or {}).get("dir", 0)),
+                }
+                for c in coins
+                if isinstance(pf_c["sl_cooldown_until"].get(c), dict)
+            }
+        if "bars_held" in pf_d and isinstance(pf_d["bars_held"], dict):
+            pf_d["bars_held"] = {c: int(pf_d["bars_held"].get(c, 0)) for c in coins}
         if not isinstance(pf_d.get("gov_meta"), dict):
             pf_d["gov_meta"] = {
                 "version": int(live_champ_bundle.get("version", 1)),
                 "oos_brier_score": live_champ_bundle.get("oos_brier_score", 0.0),
                 "oos_expectancy_pct": live_champ_bundle.get("oos_expectancy_pct", 0.0),
+                "best_oos_brier": live_champ_bundle.get("best_oos_brier", live_champ_bundle.get("oos_brier_score", 0.0)),
+                "best_oos_expectancy_pct": live_champ_bundle.get("best_oos_expectancy_pct", live_champ_bundle.get("oos_expectancy_pct", 0.0)),
                 "train_samples": live_champ_bundle.get("train_samples", 0),
-                "purged_gap": live_champ_bundle.get("purged_gap", 32),
+                "purged_gap": live_champ_bundle.get("purged_gap", purge_samples_4h),
                 "reason": live_gov_decision["reason"],
             }
 
@@ -2024,6 +2104,8 @@ def run_four_algorithmic_bots(
                 regime_code=reg_a_i,
                 spread_bps_map=spread_bps_map,
                 risk_mult=reg_mult_map.get(reg_a_i, 0.85),
+                cross_bps_map=cross_bps_map,
+                gatekeeper_cfg=gatekeeper_cfg,
             )
             pf_a["dates"].append(ts_str)
             pf_a["last_closed_bar"] = ts_str
@@ -2057,21 +2139,14 @@ def run_four_algorithmic_bots(
                 ema21_4h, ema55_4h, roc24_4h, macd_h_4h, bb_pctb_4h,
                 adx_4h, pdi_4h, mdi_4h, atr_4h, vol_rel_4h, fr_vec_c,
                 oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
-                gatekeeper_cfg=gatekeeper_cfg,
+                gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
+                cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h,
             )
             for tr_new in em_c:
                 inc_new_orders.append(_enrich_order_meta(tr_new, pf_c["inception_utc"], pf_c["eq_curve"][-1]))
 
         last_bar_d = str(pf_d.get("last_closed_bar") or "")
-        X_cur_inf = np.array([
-            extract_ta_features_row(
-                len(close_4h) - 2, c, ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h,
-                roc12_4h, roc24_4h, macd_h_4h, rsi_4h, stoch_4h, vol_rel_4h,
-                obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
-                range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
-            )
-            for c in coins
-        ])
+        X_cur_inf = feat_tensor_4h[-2]
         last_ens_out = predict_supervised_3class_ensemble(live_champ_bundle, X_cur_inf, regime_probs=cur_reg_4h["probabilities"])
         for idx_i in range(35, len(close_4h)):
             ts_4h = close_4h.index[idx_i]
@@ -2212,8 +2287,10 @@ def run_four_algorithmic_bots(
         "version": int(live_champ_bundle.get("version", 1)),
         "oos_brier_score": float(live_champ_bundle.get("oos_brier_score", 0.0)),
         "oos_expectancy_pct": float(live_champ_bundle.get("oos_expectancy_pct", 0.0)),
+        "best_oos_brier": float(live_champ_bundle.get("best_oos_brier", live_champ_bundle.get("oos_brier_score", 0.0))),
+        "best_oos_expectancy_pct": float(live_champ_bundle.get("best_oos_expectancy_pct", live_champ_bundle.get("oos_expectancy_pct", 0.0))),
         "train_samples": int(live_champ_bundle.get("train_samples", 0)),
-        "purged_gap": int(live_champ_bundle.get("purged_gap", 32)),
+        "purged_gap": int(live_champ_bundle.get("purged_gap", purge_samples_4h)),
         "reason": str(live_gov_decision.get("reason", "Especificación Vigente Confirmada")),
     }
     portfolios_serialized = {
@@ -2482,8 +2559,10 @@ def run_four_algorithmic_bots(
         "version": int(live_champ_bundle.get("version", 1)),
         "oos_brier_score": float(live_champ_bundle.get("oos_brier_score", 0.0)),
         "oos_expectancy_pct": float(live_champ_bundle.get("oos_expectancy_pct", 0.0)),
+        "best_oos_brier": float(live_champ_bundle.get("best_oos_brier", live_champ_bundle.get("oos_brier_score", 0.0))),
+        "best_oos_expectancy_pct": float(live_champ_bundle.get("best_oos_expectancy_pct", live_champ_bundle.get("oos_expectancy_pct", 0.0))),
         "train_samples": int(live_champ_bundle.get("train_samples", 0)),
-        "purged_gap": int(live_champ_bundle.get("purged_gap", 32)),
+        "purged_gap": int(live_champ_bundle.get("purged_gap", purge_samples_4h)),
         "reason": str(live_gov_decision.get("reason", "Especificación Vigente Confirmada")),
     }
     avg_spread_live = float(np.mean(list(spread_bps_map.values())))
@@ -2499,17 +2578,28 @@ def run_four_algorithmic_bots(
         spread_bps=avg_spread_live, cross_exchange_bps=avg_cross_live, regime_info=cur_reg_4h, cfg=gatekeeper_cfg,
     )
     best_ens_j = int(np.argmax(prob_bull_vec))
+    carry_opps = [
+        {
+            "coin": c,
+            "funding_8h_pct": round(float(market_snapshot[c]["funding_rate_8h_pct"]), 4),
+            "annualized_carry_pct": round(float(market_snapshot[c]["funding_rate_8h_pct"]) * 3.0 * 365.0, 2),
+        }
+        for c in coins
+        if float(market_snapshot[c].get("funding_rate_8h_pct", 0.0)) >= 0.03
+    ]
     supervisor_3tier = {
         "schema_version": STATEFUL_LEDGER_SCHEMA,
         "tier1_predictive": {
             "champion_version": int(gov_meta.get("version", 1)),
-            "labeling": "Triple-Barrera Neta de Costos (TP 1.80x ATR · SL 1.40x ATR · Banda Neutral, h=4)",
+            "labeling": "Triple-Barrera Neta de Costos (TP 2.40x ATR · SL 1.45x ATR · Banda Neutral, h=6, purga=48)",
             "features_count": 15,
             "flow_variables": ["Pendiente OBV", "Distancia EMA200", "Posición Rango 20p", "Beta / Fuerza Relativa BTC", "Ratio Open Interest / Volumen SWAP"],
             "oos_brier_score": round(float(gov_meta.get("oos_brier_score", 0.0)), 4),
             "oos_expectancy_pct": round(float(gov_meta.get("oos_expectancy_pct", 0.0)), 3),
+            "best_oos_brier": round(float(gov_meta.get("best_oos_brier", 0.0)), 4),
+            "best_oos_expectancy_pct": round(float(gov_meta.get("best_oos_expectancy_pct", 0.0)), 3),
             "train_samples": int(gov_meta.get("train_samples", 0)),
-            "purged_gap": int(gov_meta.get("purged_gap", 32)),
+            "purged_gap": int(gov_meta.get("purged_gap", purge_samples_4h)),
             "governance_status": str(gov_meta.get("reason", "Especificación Vigente Confirmada")),
         },
         "tier2_regime_ensemble": {
@@ -2546,6 +2636,13 @@ def run_four_algorithmic_bots(
             "bot_a_dd_pct": gate_live_a["current_dd_pct"],
             "bot_d_dd_pct": gate_live_d["current_dd_pct"],
         },
+        "treasury_carry_monitor": {
+            "mode": "TELEMETRY_ONLY",
+            "threshold_funding_8h_pct": 0.03,
+            "idle_usdt_bot_b": round(cash_b, 2),
+            "idle_usdt_bot_d": round(cash_d, 2),
+            "opportunities": carry_opps,
+        },
     }
 
     bots_dict = {
@@ -2557,8 +2654,8 @@ def run_four_algorithmic_bots(
             "inception_utc": inception_map["bot_a"],
             "elapsed_days": elapsed_days_map["bot_a"],
             "latest_order": latest_order_by_bot.get("bot_a"),
-            "methodology": "Velas 15m + Filtro 1H + Modelo GMM 4 Regímenes (EMA 9/21/55, ADX >= 20, ATR >= 0.36%, OBV, distancia EMA200, Bollinger %B con veto bajista, MACD, Volumen >= 1.08x)",
-            "risk_profile": "Presupuesto Dinámico de Riesgo (Taker 0.10% + 2 bps slippage · Riesgo 0.25%–0.50%/orden · Spread <= 12 bps · Parcial 45% a 1.75x ATR · SL 2.00x ATR · Trailing +0.65% · Límite DD -8.5%)",
+            "methodology": "Velas 15m + Filtro 1H + Modelo GMM 4 Regímenes (EMA 9/21/55, ADX >= 20, ATR >= 0.36%, OBV, distancia EMA200, Bollinger %B con veto bajista, MACD, Volumen >= 1.08x) + Gatekeeper",
+            "risk_profile": "Presupuesto Dinámico de Riesgo (Taker+Slippage 0.12% · Riesgo 0.25%–0.55%/orden · Spread <= 12 bps · Parcial 45% a 1.75x ATR >= $12/tramo · SL 2.00x ATR · TP 3.60x ATR · Trailing +0.65% · Límite DD -8.5%)",
             "cash_usd": round(cash_a, 4),
             "fees_paid_usd": round(fees_cum_a, 2),
             "is_futures": False,
@@ -2615,7 +2712,7 @@ def run_four_algorithmic_bots(
             "elapsed_days": elapsed_days_map["bot_d"],
             "latest_order": latest_order_by_bot.get("bot_d"),
             "methodology": "Ensamble Multiclase (44% HistGradientBoosting + 26% MLP(32,16) + 15% Logit L2 + 15% Prior GMM) con Triple-Barrera, purga temporal y validación OOS",
-            "risk_profile": "Control Pre-Ejecución de Capital y Salida Escalonada (Riesgo 0.25%–0.55%/orden · Reserva >= 25% USDT · Parcial 45% a 1.35x ATR · Trailing 1.30x ATR)",
+            "risk_profile": "Control Pre-Ejecución de Capital y Salida Escalonada (Riesgo 0.25%–0.55%/orden · Reserva >= 25% USDT · Parcial 45% a 1.35x ATR >= $12/tramo · TP 2.40x ATR · Expiración 6v · Trailing 1.30x ATR)",
             "cash_usd": round(cash_d, 4),
             "fees_paid_usd": round(fees_cum_d, 2),
             "is_futures": False,
@@ -2778,7 +2875,7 @@ def _try_sync_ledger_from_render(base_dir: pathlib.Path, render_base_url: str) -
             return False
         rem_orders_n = len(rem_orders)
         rem_cycles_n = int(remote_st.get("execution_cycles", 0))
-        if rem_orders_n > local_orders_n or (rem_orders_n == local_orders_n and rem_cycles_n >= local_cycles_n):
+        if rem_orders_n > local_orders_n or (rem_orders_n == local_orders_n and rem_cycles_n > local_cycles_n):
             _atomic_write_json(ledger_path, remote_st)
             logger.info("Estado sincronizado desde Render (%d órdenes certificadas, ciclo #%d, raíz %s...).", rem_orders_n, rem_cycles_n, rem_root[:12])
             return True
@@ -3393,6 +3490,12 @@ def main():
 
     vault_cfg = load_vault_config()
     base_dir = pathlib.Path(__file__).resolve().parent
+    boot_sync_url = os.environ.get(
+        "RENDER_SYNC_URL",
+        "https://jbz-quant-crypto-multibot.onrender.com" if args.daemon_intraday else "",
+    ).strip()
+    if boot_sync_url:
+        _try_sync_ledger_from_render(base_dir, boot_sync_url)
     httpd: Optional[ThreadingHTTPServer] = None
     if args.serve_web or (args.daemon_intraday and os.environ.get("PORT")):
         httpd = start_suite_http_server(base_dir, host="0.0.0.0", port=args.port, vault_config=vault_cfg)

@@ -32,6 +32,7 @@ from src.strategies.quant_bots_rules import (  # noqa: E402
     BotAConfig,
     RiskGatekeeperConfig,
     append_orders_sha256_chain,
+    build_ta_feature_tensor,
     calc_adx_di,
     calc_atr,
     calc_futures_account_state,
@@ -41,6 +42,7 @@ from src.strategies.quant_bots_rules import (  # noqa: E402
     calc_structure_and_btc_metrics,
     compute_bollinger,
     compute_bot_d_sizing,
+    compute_gjr_garch_vols,
     compute_macd_pct,
     compute_triple_barrier_labels,
     detect_market_regimes_gmm,
@@ -338,7 +340,7 @@ class TestQuantBotsRules(unittest.TestCase):
             peak_price=106.0, entry_price=104.0, atr_14=2.0,
         )
         self.assertTrue(ex2)
-        self.assertEqual(lbl2, "TOMA DE BENEFICIO MLP (2.8x ATR)")
+        self.assertEqual(lbl2, "TOMA DE BENEFICIO MLP (2.4x ATR)")
         self.assertAlmostEqual(px2, 109.5, places=4)
 
         # 3) Reversión de señal neuronal
@@ -1414,6 +1416,258 @@ class TestQuantBotsRules(unittest.TestCase):
             vrel_prev={"SOL": 1.20}, breadth_1h=0.50, cfg=cfg,
         )
         self.assertLess(st["sl"]["SOL"], ep * 1.0045)
+
+    def test_37_vectorized_feature_tensor_matches_scalar_row(self) -> None:
+        df_b = _sample_ohlcv(90, drift=0.002, seed=11)
+        df_e = _sample_ohlcv(90, drift=-0.001, seed=13)
+        close_df = pd.DataFrame({"BTC": df_b["close"], "ETH": df_e["close"]})
+        high_df = pd.DataFrame({"BTC": df_b["high"], "ETH": df_e["high"]})
+        low_df = pd.DataFrame({"BTC": df_b["low"], "ETH": df_e["low"]})
+        vol_df = pd.DataFrame({"BTC": df_b["volume"], "ETH": df_e["volume"]})
+        vrel_df = vol_df / (vol_df.rolling(20, min_periods=5).mean() + 1e-9)
+        rsi_df = pd.DataFrame({c: calc_rsi(close_df[c], 14) for c in close_df.columns}).bfill()
+        stoch_df = pd.DataFrame({"BTC": calc_stoch_k(df_b, 14, 3), "ETH": calc_stoch_k(df_e, 14, 3)}).bfill()
+        ema9 = close_df.ewm(span=9, adjust=False).mean()
+        ema21 = close_df.ewm(span=21, adjust=False).mean()
+        ema55 = close_df.ewm(span=55, adjust=False).mean()
+        roc12 = (close_df.pct_change(12) * 100.0).fillna(0.0)
+        roc24 = (close_df.pct_change(24) * 100.0).fillna(0.0)
+        macd_h = pd.DataFrame({c: compute_macd_pct(close_df[c])[2] for c in close_df.columns})
+        bb_pb = pd.DataFrame({c: compute_bollinger(close_df[c], 20, 2.0)[3] for c in close_df.columns})
+        bb_bw = pd.DataFrame({c: compute_bollinger(close_df[c], 20, 2.0)[4] for c in close_df.columns})
+        obv_df = pd.DataFrame({c: calc_obv_slope(close_df[c], vol_df[c], 14) for c in close_df.columns})
+        st = calc_structure_and_btc_metrics(close_df, high_df, low_df, "BTC", 20)
+
+        tensor = build_ta_feature_tensor(
+            ema9, ema21, ema55, bb_pb, bb_bw, roc12, roc24, macd_h, rsi_df, stoch_df, vrel_df,
+            obv_slope_df=obv_df, ema200_dist_df=st["ema200_dist"],
+            range_pos_df=st["range_pos"], btc_rel_df=st["btc_rel"], rsi_accel_df=st["rsi_accel"],
+        )
+        self.assertEqual(tensor.shape, (90, 2, 15))
+        for idx_pos in (30, 55, 88):
+            for j, c in enumerate(("BTC", "ETH")):
+                row_scalar = extract_ta_features_row(
+                    idx_pos, c, ema9, ema21, ema55, bb_pb, bb_bw, roc12, roc24, macd_h,
+                    rsi_df, stoch_df, vrel_df, obv_slope_df=obv_df, ema200_dist_df=st["ema200_dist"],
+                    range_pos_df=st["range_pos"], btc_rel_df=st["btc_rel"], rsi_accel_df=st["rsi_accel"],
+                )
+                np.testing.assert_allclose(tensor[idx_pos, j, :], np.asarray(row_scalar), atol=1e-12)
+
+    def test_38_vectorized_triple_barrier_tiebreak_and_speed(self) -> None:
+        idx = pd.date_range("2026-01-01", periods=10, freq="4h")
+        # En barra 1, tanto low (90) <= lb como high (115) >= ub -> tie-break conservador asigna SL (Clase 0)
+        close_df = pd.DataFrame({"BTC": [100.0] * 10}, index=idx)
+        high_df = pd.DataFrame({"BTC": [100.5, 115.0, 101.0, 101.0, 101.0, 101.0, 101.0, 101.0, 101.0, 101.0]}, index=idx)
+        low_df = pd.DataFrame({"BTC": [99.5, 90.0, 99.5, 99.5, 99.5, 99.5, 99.5, 99.5, 99.5, 99.5]}, index=idx)
+        atr_df = pd.DataFrame({"BTC": [2.0] * 10}, index=idx)
+        lbl, _ = compute_triple_barrier_labels(close_df, high_df, low_df, atr_df, horizon=6, tp_atr_mult=2.40, sl_atr_mult=1.45)
+        self.assertEqual(float(lbl.iloc[0, 0]), 0.0)
+        self.assertTrue(lbl.iloc[-6:].isna().all().all())
+
+        # Benchmark rápido sobre matriz 400x8 en NumPy
+        big_c = pd.DataFrame(np.full((400, 8), 100.0))
+        big_h = pd.DataFrame(np.full((400, 8), 101.5))
+        big_l = pd.DataFrame(np.full((400, 8), 98.5))
+        big_a = pd.DataFrame(np.full((400, 8), 1.5))
+        t0 = time.perf_counter()
+        lbl_b, _ = compute_triple_barrier_labels(big_c, big_h, big_l, big_a, horizon=6, tp_atr_mult=2.40, sl_atr_mult=1.45)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.assertLess(elapsed_ms, 100.0)
+        self.assertTrue(lbl_b.iloc[-6:].isna().all().all())
+
+    def test_39_bot_b_bull_subset_and_smart_oversold_selection(self) -> None:
+        coins = ["BTC", "ETH", "SOL", "BNB"]
+        cov = np.eye(4) * 0.0005
+        # Caso 1: Solo ETH y SOL son alcistas; BTC y BNB bajistas -> debe optimizar solo en ETH/SOL sin filtrar peso a BTC/BNB
+        wb_sub, bull_sub, _ = step_bot_b_daily(
+            px_y=np.array([90.0, 56.0, 24.0, 280.0]),
+            s20_y=np.array([96.0, 52.0, 21.0, 295.0]),
+            e12_y=np.array([92.0, 54.5, 23.0, 285.0]),
+            e26_y=np.array([95.0, 52.5, 21.5, 292.0]),
+            e50_y=np.array([94.0, 50.0, 20.0, 290.0]),
+            r14_y=np.array([-4.0, 6.5, 8.2, -3.5]),
+            mh_y=np.array([-0.5, 0.9, 1.2, -0.4]),
+            pb_y=np.array([0.25, 0.78, 0.85, 0.30]),
+            atr_y=np.array([2.0, 1.1, 0.5, 4.0]),
+            pk15_y=np.array([102.0, 56.5, 24.5, 305.0]),
+            adx_y=np.array([22.0, 30.0, 34.0, 20.0]),
+            vol_y=np.array([0.03, 0.024, 0.026, 0.028]),
+            cov_lw=cov,
+            coins=coins,
+        )
+        self.assertEqual(float(wb_sub[0]), 0.0)
+        self.assertEqual(float(wb_sub[3]), 0.0)
+        self.assertTrue(bool(bull_sub[1]) and bool(bull_sub[2]))
+        self.assertGreater(float(wb_sub[1] + wb_sub[2]), 0.45)
+
+        # Caso 2: Todos fuera de tendencia y BTC/SOL en sobreventa; SOL tiene menor %B y mejor OBV -> elige SOL (no oversold_b[0])
+        wb_os, bull_os, _ = step_bot_b_daily(
+            px_y=np.array([90.0, 48.0, 18.0, 280.0]),
+            s20_y=np.array([100.0, 54.0, 22.0, 300.0]),
+            e12_y=np.array([93.0, 50.0, 19.0, 288.0]),
+            e26_y=np.array([96.0, 52.0, 20.5, 294.0]),
+            e50_y=np.array([97.0, 53.0, 21.0, 296.0]),
+            r14_y=np.array([-3.0, -2.5, -4.0, -2.0]),
+            mh_y=np.array([-0.15, -0.40, 0.05, -0.50]),
+            pb_y=np.array([0.14, 0.12, 0.04, 0.30]),
+            atr_y=np.array([2.0, 1.0, 0.5, 4.0]),
+            pk15_y=np.array([105.0, 58.0, 24.0, 310.0]),
+            adx_y=np.array([20.0, 20.0, 22.0, 19.0]),
+            vol_y=np.array([0.025, 0.025, 0.025, 0.025]),
+            cov_lw=cov,
+            coins=coins,
+            obv_y=np.array([-0.10, -0.20, 0.35, -0.15]),
+            regime_code="MERCADO_LATERAL",
+        )
+        self.assertFalse(np.any(bull_os))
+        self.assertEqual(float(wb_os[0]), 0.0)
+        self.assertAlmostEqual(float(wb_os[2]), 0.18, places=4)
+
+    def test_40_partial_tp_unlocked_for_1000usd_account_positions(self) -> None:
+        coins = ["SOL"]
+        cfg = BotAConfig()
+        st = init_bot_a_state(coins, base_cap=1000.0)
+        # Posición realista de ~$65 USD en cuenta de $1,000 (antes bloqueada por umbral >= $95)
+        st["units"]["SOL"] = 0.65
+        st["entry"]["SOL"] = 100.0
+        st["entry_fee"]["SOL"] = 65.0 * cfg.fee_rate
+        st["peak"]["SOL"] = 100.0
+        st["sl"]["SOL"] = 96.0
+        st["tp"]["SOL"] = 107.2
+        st["cash_usd"] = 935.0 - st["entry_fee"]["SOL"]
+
+        step_bot_a_microtrading(
+            state=st, ts=pd.Timestamp("2026-12-01 10:15"), coins=coins,
+            bar_open_prev={"SOL": 100.0}, bar_close_prev={"SOL": 102.0},
+            bar_close_cur={"SOL": 103.6}, bar_low_cur={"SOL": 101.8}, bar_high_cur={"SOL": 103.8},
+            atr_prev={"SOL": 2.0}, ema9_prev={"SOL": 101.5}, ema21_prev={"SOL": 100.2},
+            ema21_1h_prev={"SOL": 101.0}, ema55_1h_prev={"SOL": 99.5},
+            roc10_prev={"SOL": 1.2}, mh_prev={"SOL": 0.15}, mh_prev2={"SOL": 0.10},
+            pb_prev={"SOL": 0.72}, pb_prev2={"SOL": 0.65}, rsi_prev={"SOL": 61.0},
+            vrel_prev={"SOL": 1.3}, breadth_1h=0.6, cfg=cfg,
+        )
+        self.assertTrue(st["partial_taken"]["SOL"])
+        self.assertAlmostEqual(st["units"]["SOL"], 0.65 * 0.55, places=5)
+        self.assertIn("TOMA PARCIAL 45%", st["trades"][-1]["action"])
+
+        # Y si la posición es demasiado pequeña ($20 USD -> tramo parcial $9 < $12), sí se bloquea
+        pf_small = init_bot_a_state(coins, base_cap=1000.0)
+        pf_small["units"]["SOL"] = 0.20
+        pf_small["entry"]["SOL"] = 100.0
+        pf_small["sl"]["SOL"] = 96.0
+        pf_small["tp"]["SOL"] = 108.0
+        em_small = step_realtime_spot_protections(
+            pf_small, "bot_a", "BOT A", coins,
+            live_prices={"SOL": 104.0}, forming_lows={"SOL": 100.0}, forming_highs={"SOL": 104.2},
+            atr_map={"SOL": 2.0}, vrel_map={"SOL": 1.2},
+            now_time_utc="2026-12-01 10:20 UTC", now_ts_iso="2026-12-01 10:20",
+            fee_rate=0.0012, partial_tp_atr=1.75, partial_tp_frac=0.45,
+        )
+        self.assertEqual(len(em_small), 0)
+        self.assertFalse(pf_small["partial_taken"]["SOL"])
+
+    def test_41_bot_c_realtime_sl_anti_whipsaw_and_bot_a_gatekeeper(self) -> None:
+        from main import _step_bot_c_closed_bar
+
+        n_bars = 70
+        coins_t = ["BTC"]
+        idx = pd.date_range("2026-11-10 00:00", periods=n_bars, freq="4h")
+        prices = np.concatenate([np.full(45, 100.0), np.linspace(101.0, 128.0, n_bars - 45)])
+        df_4h = pd.DataFrame({
+            "open": prices * 0.995, "high": prices * 1.010, "low": prices * 0.990,
+            "close": prices, "volume": np.full(n_bars, 1500.0),
+        }, index=idx)
+        cl = pd.DataFrame({"BTC": prices}, index=idx)
+        lo = pd.DataFrame({"BTC": prices * 0.990}, index=idx)
+        hi = pd.DataFrame({"BTC": prices * 1.010}, index=idx)
+        e21 = cl.ewm(span=21, adjust=False).mean()
+        e55 = cl.ewm(span=55, adjust=False).mean()
+        r24 = (cl.pct_change(24) * 100.0).fillna(0.0)
+        mh = pd.DataFrame({"BTC": compute_macd_pct(cl["BTC"])[2]}, index=idx)
+        pb = pd.DataFrame({"BTC": compute_bollinger(cl["BTC"], 20, 2.0)[3]}, index=idx)
+        adx_s, pdi_s, mdi_s = calc_adx_di(df_4h, 14)
+        adx = pd.DataFrame({"BTC": adx_s.bfill()}, index=idx)
+        pdi = pd.DataFrame({"BTC": pdi_s.bfill()}, index=idx)
+        mdi = pd.DataFrame({"BTC": mdi_s.bfill()}, index=idx)
+        atr = pd.DataFrame({"BTC": calc_atr(df_4h, 14).bfill()}, index=idx)
+        vr = pd.DataFrame({"BTC": np.ones(n_bars)}, index=idx)
+        obv = pd.DataFrame({"BTC": np.full(n_bars, 0.35)}, index=idx)
+        reg = pd.Series(["MERCADO_LATERAL"] * n_bars, index=idx)
+
+        pf_c = {
+            "bar_step": 5, "realized_cash_c": 1000.0, "fees_cum": 0.0,
+            "units": {"BTC": 2.0}, "entry": {"BTC": 120.0}, "entry_fee": {"BTC": 0.1},
+            "sl": {"BTC": 115.0}, "tp": {"BTC": 132.0}, "peak": {"BTC": 120.0},
+            "cooldown_step": {"BTC": -1}, "dates": [idx[-2].strftime("%Y-%m-%d %H:%M")],
+            "eq_curve": [1000.0], "rets": [], "trades": [],
+        }
+        ts_rt = (idx[-1] - pd.Timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+        em_sl = step_realtime_futures_protections(
+            pf_c, coins_t, perp_prices={"BTC": 114.0},
+            forming_lows={"BTC": 113.5}, forming_highs={"BTC": 120.0},
+            atr_map={"BTC": 2.0}, vrel_map={"BTC": 1.2},
+            now_time_utc=f"{ts_rt} UTC", now_ts_iso=ts_rt, fee_rate=0.0005,
+        )
+        self.assertEqual(len(em_sl), 1)
+        self.assertEqual(pf_c["units"]["BTC"], 0.0)
+        self.assertGreater(pf_c["cooldown_step"]["BTC"], 5)
+        self.assertEqual(pf_c["sl_cooldown_until"]["BTC"]["dir"], 1)
+
+        # En el siguiente cierre de vela 4H dentro del enfriamiento de 8h no debe reabrir LONG whipsaw
+        em_re = _step_bot_c_closed_bar(
+            pf_c, len(cl) - 1, coins_t, cl, lo, hi, e21, e55, r24, mh, pb, adx, pdi, mdi, atr, vr,
+            np.array([0.0]), obv_4h=obv, regime_series_4h=reg,
+        )
+        self.assertEqual(len(em_re), 0)
+        self.assertEqual(pf_c["units"]["BTC"], 0.0)
+
+        # BOT A integrado con RiskGatekeeper rechaza entrada ante divergencia entre exchanges (> 45 bps)
+        st_a = init_bot_a_state(["BTC"], base_cap=1000.0)
+        step_bot_a_microtrading(
+            state=st_a, ts=pd.Timestamp("2026-12-01 10:15"), coins=["BTC"],
+            bar_open_prev={"BTC": 100.0}, bar_close_prev={"BTC": 102.0},
+            bar_close_cur={"BTC": 102.5}, bar_low_cur={"BTC": 101.4}, bar_high_cur={"BTC": 103.0},
+            atr_prev={"BTC": 2.8}, ema9_prev={"BTC": 101.2}, ema21_prev={"BTC": 100.2},
+            ema21_1h_prev={"BTC": 100.8}, ema55_1h_prev={"BTC": 99.5},
+            roc10_prev={"BTC": 1.6}, mh_prev={"BTC": 0.28}, mh_prev2={"BTC": 0.14},
+            pb_prev={"BTC": 0.68}, pb_prev2={"BTC": 0.60}, rsi_prev={"BTC": 58.0},
+            vrel_prev={"BTC": 1.45}, breadth_1h=0.625, cfg=BotAConfig(),
+            cross_bps_map={"BTC": 60.0},
+        )
+        self.assertEqual(st_a["units"]["BTC"], 0.0)
+
+    def test_42_champion_challenger_hwm_and_bot_d_horizon_exit(self) -> None:
+        champ = {"oos_brier_score": 0.200, "oos_expectancy_pct": 0.40}
+        champ, _ = govern_champion_challenger(None, champ, "bar_0")
+        # 5 degradaciones pequeñas sucesivas (-0.06% cada una) -> la segunda ya perfora HWM (0.40 - 0.10 = 0.30)
+        c1 = {"oos_brier_score": 0.202, "oos_expectancy_pct": 0.34}
+        champ, dec1 = govern_champion_challenger(champ, c1, "bar_1")
+        self.assertTrue(dec1["promoted"])
+        c2 = {"oos_brier_score": 0.204, "oos_expectancy_pct": 0.28}
+        champ, dec2 = govern_champion_challenger(champ, c2, "bar_2")
+        self.assertFalse(dec2["promoted"])
+        self.assertEqual(champ["version"], 2)
+
+        # Salida vertical tras max_horizon_bars=6 cuando prob_up < 0.52 usa ref_open_px causal
+        ex_h, lbl_h, px_h, _ = evaluate_bot_d_exit_decision(
+            prob_up=0.49, pred_ret=0.0005, e9=101.0, e21=100.5,
+            low_bar=99.0, high_bar=103.0, sl_price=97.0, tp_price=106.0,
+            peak_price=101.5, entry_price=100.0, atr_14=2.0,
+            ref_open_px=100.4, bars_held=6, max_horizon_bars=6,
+        )
+        self.assertTrue(ex_h)
+        self.assertEqual(lbl_h, "SALIDA EXPIRACIÓN HORIZONTE MLP")
+        self.assertAlmostEqual(px_h, 100.4, places=4)
+
+    def test_43_causal_gjr_garch_vols_invariant_to_future_perturbation(self) -> None:
+        rng = np.random.default_rng(99)
+        idx = pd.date_range("2025-01-01", periods=160, freq="D")
+        rets_base = pd.DataFrame({"BTC": rng.normal(0.0005, 0.025, size=160)}, index=idx)
+        rets_fut = rets_base.copy()
+        rets_fut.iloc[115:] *= 4.5
+        vols_1 = compute_gjr_garch_vols(rets_base, refit_every=30, min_train=60)
+        vols_2 = compute_gjr_garch_vols(rets_fut, refit_every=30, min_train=60)
+        pd.testing.assert_frame_equal(vols_1.iloc[:110], vols_2.iloc[:110])
 
 
 if __name__ == "__main__":

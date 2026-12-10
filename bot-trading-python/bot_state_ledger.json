@@ -1,11 +1,11 @@
 {
   "schema_version": "v4_hybrid_3tier",
   "first_recorded_utc": "2026-11-24T15:51:45Z",
-  "last_sync_utc": "2026-12-10T10:56:00Z",
-  "execution_cycles": 20556,
+  "last_sync_utc": "2026-12-10T17:09:24Z",
+  "execution_cycles": 20919,
   "genesis_sha256": "bbaad57ab32ec46d425dbf9ea2e3c69293dc8aebec275a7ce705efb58b7857f3",
-  "chain_root_sha256": "055825eae6203098b9633d7b874985bad0baed28e723b5714b0d758c0b1ec47e",
-  "total_certified_orders": 160,
+  "chain_root_sha256": "d2cc71280313daa76e29b5dea94accc3f920054902c4f1e6363dd74345bd6571",
+  "total_certified_orders": 163,
   "bots": {
     "bot_a": {
       "code": "BOT A",
@@ -27,9 +27,9 @@
       "code": "BOT C",
       "timeframe": "Contratos SWAP 4H + Carry 8H & OI",
       "inception_utc": "2026-10-10 08:00 UTC",
-      "final_usd": 1048.12,
-      "net_pnl_usd": 48.12,
-      "total_orders": 193
+      "final_usd": 1045.29,
+      "net_pnl_usd": 45.29,
+      "total_orders": 196
     },
     "bot_d": {
       "code": "BOT D",
@@ -4344,6 +4344,90 @@
       "prev_hash": "8ba0d11c772b1b5a0f166966ad5363fb830c13902be6940b35b1057fe6a9cabc",
       "canonical_payload": "8ba0d11c772b1b5a0f166966ad5363fb830c13902be6940b35b1057fe6a9cabc|JBZ-C-0160|bot_c|2026-12-09 16:00 UTC|LINK-USDT-SWAP|CLOSE|19.469214|7.609|7.609|7.609",
       "sha256": "055825eae6203098b9633d7b874985bad0baed28e723b5714b0d758c0b1ec47e"
+    },
+    {
+      "bot_id": "bot_c",
+      "bot_code": "BOT C",
+      "time_utc": "2026-12-10 16:00 UTC",
+      "ts_iso": "2026-12-10 16:00",
+      "coin": "BNB",
+      "instrument": "BNB-USDT-SWAP",
+      "side_type": "SHORT",
+      "action": "COBERTURA SHORT FUTUROS",
+      "units": 0.390006,
+      "price": 441.98,
+      "bar_low": 441.64,
+      "bar_high": 442.31,
+      "sl_price": 474.93,
+      "tp_price": 389.27,
+      "volume_rel": 0.97,
+      "notional_usd": 172.37,
+      "fee_usd": 0.086,
+      "realized_pnl_usd": null,
+      "realized_pnl_pct": null,
+      "telemetry": "EMA21/55=-4.80% | Mom24=-3.2% | ADX=35.0 | Carry=+0.000%",
+      "bot_inception_utc": "2026-10-10 08:00 UTC",
+      "bot_equity_ref_usd": 1047.98,
+      "tx_id": "JBZ-C-0161",
+      "prev_hash": "055825eae6203098b9633d7b874985bad0baed28e723b5714b0d758c0b1ec47e",
+      "canonical_payload": "055825eae6203098b9633d7b874985bad0baed28e723b5714b0d758c0b1ec47e|JBZ-C-0161|bot_c|2026-12-10 16:00 UTC|BNB-USDT-SWAP|SHORT|0.390006|441.98|441.64|442.31",
+      "sha256": "ef0ee8049b280a063338cd61668181d9b59cdb4c28060103bbb1a1e0b5e199f6"
+    },
+    {
+      "bot_id": "bot_c",
+      "bot_code": "BOT C",
+      "time_utc": "2026-12-10 16:00 UTC",
+      "ts_iso": "2026-12-10 16:00",
+      "coin": "LINK",
+      "instrument": "LINK-USDT-SWAP",
+      "side_type": "SHORT",
+      "action": "COBERTURA SHORT FUTUROS",
+      "units": 19.341594,
+      "price": 7.265,
+      "bar_low": 7.263,
+      "bar_high": 7.269,
+      "sl_price": 7.9293,
+      "tp_price": 6.2021,
+      "volume_rel": 2.19,
+      "notional_usd": 140.52,
+      "fee_usd": 0.07,
+      "realized_pnl_usd": null,
+      "realized_pnl_pct": null,
+      "telemetry": "EMA21/55=-4.88% | Mom24=-4.8% | ADX=35.1 | Carry=-0.003%",
+      "bot_inception_utc": "2026-10-10 08:00 UTC",
+      "bot_equity_ref_usd": 1047.98,
+      "tx_id": "JBZ-C-0162",
+      "prev_hash": "ef0ee8049b280a063338cd61668181d9b59cdb4c28060103bbb1a1e0b5e199f6",
+      "canonical_payload": "ef0ee8049b280a063338cd61668181d9b59cdb4c28060103bbb1a1e0b5e199f6|JBZ-C-0162|bot_c|2026-12-10 16:00 UTC|LINK-USDT-SWAP|SHORT|19.341594|7.265|7.263|7.269",
+      "sha256": "3940d95402dfd90a037e87199b896d898af70fb4ed85c3bac43ca0abed0b0810"
+    },
+    {
+      "bot_id": "bot_c",
+      "bot_code": "BOT C",
+      "time_utc": "2026-12-10 16:00 UTC",
+      "ts_iso": "2026-12-10 16:00",
+      "coin": "SOL",
+      "instrument": "SOL-USDT-SWAP",
+      "side_type": "SHORT",
+      "action": "COBERTURA SHORT FUTUROS",
+      "units": 2.516268,
+      "price": 59.05,
+      "bar_low": 59.02,
+      "bar_high": 59.13,
+      "sl_price": 64.1564,
+      "tp_price": 50.8798,
+      "volume_rel": 1.24,
+      "notional_usd": 148.59,
+      "fee_usd": 0.074,
+      "realized_pnl_usd": null,
+      "realized_pnl_pct": null,
+      "telemetry": "EMA21/55=-3.56% | Mom24=-4.3% | ADX=23.1 | Carry=-0.001%",
+      "bot_inception_utc": "2026-10-10 08:00 UTC",
+      "bot_equity_ref_usd": 1047.98,
+      "tx_id": "JBZ-C-0163",
+      "prev_hash": "3940d95402dfd90a037e87199b896d898af70fb4ed85c3bac43ca0abed0b0810",
+      "canonical_payload": "3940d95402dfd90a037e87199b896d898af70fb4ed85c3bac43ca0abed0b0810|JBZ-C-0163|bot_c|2026-12-10 16:00 UTC|SOL-USDT-SWAP|SHORT|2.516268|59.05|59.02|59.13",
+      "sha256": "d2cc71280313daa76e29b5dea94accc3f920054902c4f1e6363dd74345bd6571"
     }
   ],
   "portfolios": {
@@ -6754,6 +6838,31 @@
         996.852,
         996.852,
         996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
         996.852
       ],
       "rets": [
@@ -8820,6 +8929,31 @@
         -0.00014765,
         -0.00011871,
         0.00135475,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
         -4e-08,
         -4e-08,
         -4e-08,
@@ -13252,10 +13386,35 @@
         "2026-12-10 10:00",
         "2026-12-10 10:15",
         "2026-12-10 10:30",
-        "2026-12-10 10:45"
+        "2026-12-10 10:45",
+        "2026-12-10 11:00",
+        "2026-12-10 11:15",
+        "2026-12-10 11:30",
+        "2026-12-10 11:45",
+        "2026-12-10 12:00",
+        "2026-12-10 12:15",
+        "2026-12-10 12:30",
+        "2026-12-10 12:45",
+        "2026-12-10 13:00",
+        "2026-12-10 13:15",
+        "2026-12-10 13:30",
+        "2026-12-10 13:45",
+        "2026-12-10 14:00",
+        "2026-12-10 14:15",
+        "2026-12-10 14:30",
+        "2026-12-10 14:45",
+        "2026-12-10 15:00",
+        "2026-12-10 15:15",
+        "2026-12-10 15:30",
+        "2026-12-10 15:45",
+        "2026-12-10 16:00",
+        "2026-12-10 16:15",
+        "2026-12-10 16:30",
+        "2026-12-10 16:45",
+        "2026-12-10 17:00"
       ],
       "inception_utc": "2026-11-14 23:15 UTC",
-      "last_closed_bar": "2026-12-10 10:45",
+      "last_closed_bar": "2026-12-10 17:00",
       "sl_cooldown_step": {
         "BTC": -1,
         "ETH": -1,
@@ -13266,7 +13425,7 @@
         "AVAX": -1,
         "LINK": 589
       },
-      "bar_step_a": 1353
+      "bar_step_a": 1378
     },
     "bot_b": {
       "inception_utc": "2026-05-28 00:00 UTC",
@@ -16491,69 +16650,69 @@
     },
     "bot_c": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-12-10 08:00",
-      "bar_step": 361,
-      "realized_cash_c": 1048.121938,
-      "fees_cum": 20.330824,
+      "last_closed_bar": "2026-12-10 16:00",
+      "bar_step": 363,
+      "realized_cash_c": 1047.891199,
+      "fees_cum": 20.561563,
       "units": {
         "BTC": 0.0,
         "ETH": 0.0,
-        "SOL": 0.0,
-        "BNB": 0.0,
+        "SOL": -2.51626814,
+        "BNB": -0.39000612,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 0.0
+        "LINK": -19.34159441
       },
       "entry": {
         "BTC": 54686.7,
         "ETH": 1411.9,
-        "SOL": 75.96,
-        "BNB": 437.45,
+        "SOL": 59.05,
+        "BNB": 441.98,
         "XRP": 0.87043,
         "ADA": 0.1446,
         "AVAX": 6.135,
-        "LINK": 7.315
+        "LINK": 7.265
       },
       "entry_fee": {
         "BTC": 0.0,
         "ETH": 0.0,
-        "SOL": 0.0,
-        "BNB": 0.0,
+        "SOL": 0.07429282,
+        "BNB": 0.08618745,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 0.0
+        "LINK": 0.07025834
       },
       "sl": {
         "BTC": 0.0,
         "ETH": 0.0,
-        "SOL": 0.0,
-        "BNB": 0.0,
+        "SOL": 64.15638578,
+        "BNB": 474.92572912,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 0.0
+        "LINK": 7.92932144
       },
       "tp": {
         "BTC": 0.0,
         "ETH": 0.0,
-        "SOL": 0.0,
-        "BNB": 0.0,
+        "SOL": 50.87978275,
+        "BNB": 389.26683341,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 0.0
+        "LINK": 6.2020857
       },
       "peak": {
         "BTC": 0.0,
         "ETH": 0.0,
-        "SOL": 0.0,
-        "BNB": 0.0,
+        "SOL": 59.02,
+        "BNB": 441.48,
         "XRP": 0.0,
         "ADA": 0.0,
         "AVAX": 0.0,
-        "LINK": 0.0
+        "LINK": 7.258
       },
       "cooldown_step": {
         "BTC": 255,
@@ -16927,7 +17086,9 @@
         "2026-12-09 20:00",
         "2026-12-10 00:00",
         "2026-12-10 04:00",
-        "2026-12-10 08:00"
+        "2026-12-10 08:00",
+        "2026-12-10 12:00",
+        "2026-12-10 16:00"
       ],
       "eq_curve": [
         1000.0,
@@ -17291,7 +17452,9 @@
         1048.1219,
         1048.1219,
         1048.1219,
-        1048.1219
+        1048.1219,
+        1048.1219,
+        1047.9788
       ],
       "rets": [
         -0.00655418,
@@ -17654,7 +17817,9 @@
         4e-08,
         4e-08,
         4e-08,
-        4e-08
+        4e-08,
+        4e-08,
+        -0.00013651
       ],
       "trades": [
         {
@@ -22050,12 +22215,78 @@
           "realized_pnl_usd": -5.87,
           "realized_pnl_pct": -4.12,
           "telemetry": "Salida por giro EMA21/MACD | Mom24=+9.3% | Vol=1.85x"
+        },
+        {
+          "bot_id": "bot_c",
+          "bot_code": "BOT C",
+          "time_utc": "2026-12-10 16:00 UTC",
+          "ts_iso": "2026-12-10 16:00",
+          "coin": "SOL",
+          "instrument": "SOL-USDT-SWAP",
+          "side_type": "SHORT",
+          "action": "COBERTURA SHORT FUTUROS",
+          "units": 2.516268,
+          "price": 59.05,
+          "bar_low": 59.02,
+          "bar_high": 59.13,
+          "sl_price": 64.1564,
+          "tp_price": 50.8798,
+          "volume_rel": 1.24,
+          "notional_usd": 148.59,
+          "fee_usd": 0.074,
+          "realized_pnl_usd": null,
+          "realized_pnl_pct": null,
+          "telemetry": "EMA21/55=-3.56% | Mom24=-4.3% | ADX=23.1 | Carry=-0.001%"
+        },
+        {
+          "bot_id": "bot_c",
+          "bot_code": "BOT C",
+          "time_utc": "2026-12-10 16:00 UTC",
+          "ts_iso": "2026-12-10 16:00",
+          "coin": "BNB",
+          "instrument": "BNB-USDT-SWAP",
+          "side_type": "SHORT",
+          "action": "COBERTURA SHORT FUTUROS",
+          "units": 0.390006,
+          "price": 441.98,
+          "bar_low": 441.64,
+          "bar_high": 442.31,
+          "sl_price": 474.93,
+          "tp_price": 389.27,
+          "volume_rel": 0.97,
+          "notional_usd": 172.37,
+          "fee_usd": 0.086,
+          "realized_pnl_usd": null,
+          "realized_pnl_pct": null,
+          "telemetry": "EMA21/55=-4.80% | Mom24=-3.2% | ADX=35.0 | Carry=+0.000%"
+        },
+        {
+          "bot_id": "bot_c",
+          "bot_code": "BOT C",
+          "time_utc": "2026-12-10 16:00 UTC",
+          "ts_iso": "2026-12-10 16:00",
+          "coin": "LINK",
+          "instrument": "LINK-USDT-SWAP",
+          "side_type": "SHORT",
+          "action": "COBERTURA SHORT FUTUROS",
+          "units": 19.341594,
+          "price": 7.265,
+          "bar_low": 7.263,
+          "bar_high": 7.269,
+          "sl_price": 7.9293,
+          "tp_price": 6.2021,
+          "volume_rel": 2.19,
+          "notional_usd": 140.52,
+          "fee_usd": 0.07,
+          "realized_pnl_usd": null,
+          "realized_pnl_pct": null,
+          "telemetry": "EMA21/55=-4.88% | Mom24=-4.8% | ADX=35.1 | Carry=-0.003%"
         }
       ]
     },
     "bot_d": {
       "inception_utc": "2026-10-10 08:00 UTC",
-      "last_closed_bar": "2026-12-10 08:00",
+      "last_closed_bar": "2026-12-10 16:00",
       "cash_usd": 1002.6219,
       "fees_cum": 0.42,
       "units": {
@@ -22490,7 +22721,9 @@
         "2026-12-09 20:00",
         "2026-12-10 00:00",
         "2026-12-10 04:00",
-        "2026-12-10 08:00"
+        "2026-12-10 08:00",
+        "2026-12-10 12:00",
+        "2026-12-10 16:00"
       ],
       "eq_curve": [
         1000.0,
@@ -22758,6 +22991,8 @@
         997.9592,
         998.4171,
         998.7519,
+        1002.6219,
+        1002.6219,
         1002.6219,
         1002.6219,
         1002.6219,
@@ -23217,6 +23452,8 @@
         0.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "trades": [
@@ -23407,44 +23644,46 @@
       ],
       "veto_count": 0,
       "gov_meta": {
-        "version": 1,
-        "oos_brier_score": 0.212,
-        "oos_expectancy_pct": -0.189,
+        "version": 4,
+        "oos_brier_score": 0.2146,
+        "oos_expectancy_pct": 0.551,
+        "best_oos_brier": 0.2122,
+        "best_oos_expectancy_pct": 0.551,
         "train_samples": 2664,
-        "purged_gap": 32,
-        "reason": "Especificaci\u00f3n Rev. 1 inicializada con validaci\u00f3n cronol\u00f3gica purgada"
+        "purged_gap": 48,
+        "reason": "Especificaci\u00f3n Rev. 4 sincronizada (Brier 0.2146 \u00b7 E[R] +0.551%)"
       }
     }
   },
   "telemetry": {
     "intraday": {
+      "15m": {
+        "sources": [
+          "KuCoin"
+        ],
+        "last_bar_utc": "2026-12-10T16:45:00Z",
+        "bars_min": 960
+      },
       "4H": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-12-10T04:00:00Z",
+        "last_bar_utc": "2026-12-10T12:00:00Z",
         "bars_min": 960
       },
       "1H": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-12-10T09:00:00Z",
+        "last_bar_utc": "2026-12-10T16:00:00Z",
         "bars_min": 400
-      },
-      "15m": {
-        "sources": [
-          "KuCoin"
-        ],
-        "last_bar_utc": "2026-12-10T10:30:00Z",
-        "bars_min": 960
       }
     },
     "bots_last_closed_bar": {
-      "bot_a": "2026-12-10 10:45",
+      "bot_a": "2026-12-10 17:00",
       "bot_b": "2026-12-10",
-      "bot_c": "2026-12-10 08:00",
-      "bot_d": "2026-12-10 08:00"
+      "bot_c": "2026-12-10 16:00",
+      "bot_d": "2026-12-10 16:00"
     },
     "fresh_15m": true
   },
