@@ -1,8 +1,8 @@
 {
   "schema_version": "v4_hybrid_3tier",
   "first_recorded_utc": "2026-11-24T15:51:45Z",
-  "last_sync_utc": "2026-12-10T17:09:24Z",
-  "execution_cycles": 20919,
+  "last_sync_utc": "2026-12-10T18:21:54Z",
+  "execution_cycles": 20988,
   "genesis_sha256": "bbaad57ab32ec46d425dbf9ea2e3c69293dc8aebec275a7ce705efb58b7857f3",
   "chain_root_sha256": "d2cc71280313daa76e29b5dea94accc3f920054902c4f1e6363dd74345bd6571",
   "total_certified_orders": 163,
@@ -27,8 +27,8 @@
       "code": "BOT C",
       "timeframe": "Contratos SWAP 4H + Carry 8H & OI",
       "inception_utc": "2026-10-10 08:00 UTC",
-      "final_usd": 1045.29,
-      "net_pnl_usd": 45.29,
+      "final_usd": 1044.39,
+      "net_pnl_usd": 44.39,
       "total_orders": 196
     },
     "bot_d": {
@@ -6863,6 +6863,11 @@
         996.852,
         996.852,
         996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
+        996.852,
         996.852
       ],
       "rets": [
@@ -8929,6 +8934,11 @@
         -0.00014765,
         -0.00011871,
         0.00135475,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
+        -4e-08,
         -4e-08,
         -4e-08,
         -4e-08,
@@ -13411,10 +13421,15 @@
         "2026-12-10 16:15",
         "2026-12-10 16:30",
         "2026-12-10 16:45",
-        "2026-12-10 17:00"
+        "2026-12-10 17:00",
+        "2026-12-10 17:15",
+        "2026-12-10 17:30",
+        "2026-12-10 17:45",
+        "2026-12-10 18:00",
+        "2026-12-10 18:15"
       ],
       "inception_utc": "2026-11-14 23:15 UTC",
-      "last_closed_bar": "2026-12-10 17:00",
+      "last_closed_bar": "2026-12-10 18:15",
       "sl_cooldown_step": {
         "BTC": -1,
         "ETH": -1,
@@ -13425,7 +13440,17 @@
         "AVAX": -1,
         "LINK": 589
       },
-      "bar_step_a": 1378
+      "bar_step_a": 1383,
+      "sl_cooldown_until_utc": {
+        "BTC": "",
+        "ETH": "",
+        "SOL": "",
+        "BNB": "",
+        "XRP": "",
+        "ADA": "",
+        "AVAX": "",
+        "LINK": ""
+      }
     },
     "bot_b": {
       "inception_utc": "2026-05-28 00:00 UTC",
@@ -23645,23 +23670,31 @@
       "veto_count": 0,
       "gov_meta": {
         "version": 4,
-        "oos_brier_score": 0.2146,
-        "oos_expectancy_pct": 0.551,
+        "oos_brier_score": 0.2132,
+        "oos_brier_skill_score": -0.0641,
+        "oos_expectancy_pct": 0.599,
         "best_oos_brier": 0.2122,
-        "best_oos_expectancy_pct": 0.551,
-        "train_samples": 2664,
+        "best_oos_expectancy_pct": 0.599,
+        "train_samples": 3600,
         "purged_gap": 48,
-        "reason": "Especificaci\u00f3n Rev. 4 sincronizada (Brier 0.2146 \u00b7 E[R] +0.551%)"
+        "reason": "Especificaci\u00f3n Rev. 4 sincronizada (Brier 0.2132 \u00b7 E[R] +0.599%)"
       }
     }
   },
   "telemetry": {
     "intraday": {
+      "1H": {
+        "sources": [
+          "KuCoin"
+        ],
+        "last_bar_utc": "2026-12-10T17:00:00Z",
+        "bars_min": 400
+      },
       "15m": {
         "sources": [
           "KuCoin"
         ],
-        "last_bar_utc": "2026-12-10T16:45:00Z",
+        "last_bar_utc": "2026-12-10T18:00:00Z",
         "bars_min": 960
       },
       "4H": {
@@ -23670,17 +23703,10 @@
         ],
         "last_bar_utc": "2026-12-10T12:00:00Z",
         "bars_min": 960
-      },
-      "1H": {
-        "sources": [
-          "KuCoin"
-        ],
-        "last_bar_utc": "2026-12-10T16:00:00Z",
-        "bars_min": 400
       }
     },
     "bots_last_closed_bar": {
-      "bot_a": "2026-12-10 17:00",
+      "bot_a": "2026-12-10 18:15",
       "bot_b": "2026-12-10",
       "bot_c": "2026-12-10 16:00",
       "bot_d": "2026-12-10 16:00"

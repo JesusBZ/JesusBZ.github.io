@@ -62,6 +62,7 @@ from src.strategies.quant_bots_rules import (
     RiskGatekeeperConfig,
     advance_drawdown_guard_state,
     append_orders_sha256_chain,
+    apply_futures_funding_8h,
     build_ta_feature_tensor,
     calc_adx_di,
     calc_atr,
@@ -669,8 +670,9 @@ def _step_bot_b_closed_bar(
             cur_usd = float(units_b[c]) * px_exec
             diff_usd = target_usd - cur_usd
             vrel_d = float(d_vol_rel.loc[p_dt, c])
-            force_close_c = (wb[j] == 0.0 and float(units_b[c]) > 1e-7 and cur_usd >= 20.0)
-            if abs(diff_usd) >= 65.0 or force_close_c:
+            eff_rebal_min_b = max(25.0, 65.0 * (cur_val_before / 1000.0))
+            force_close_c = (wb[j] == 0.0 and float(units_b[c]) > 1e-7 and cur_usd >= max(15.0, 20.0 * (cur_val_before / 1000.0)))
+            if abs(diff_usd) >= eff_rebal_min_b or force_close_c:
                 if diff_usd < 0 and float(units_b[c]) > 0:
                     sell_qty = float(units_b[c]) if force_close_c else min(float(units_b[c]), abs(diff_usd) / px_exec)
                     sell_frac = min(1.0, sell_qty / max(float(units_b[c]), 1e-9))
@@ -761,6 +763,7 @@ def _step_bot_c_closed_bar(
     spread_bps_map: Optional[Dict[str, float]] = None,
     cross_bps_map: Optional[Dict[str, float]] = None,
     btc_corr_4h: Optional[pd.DataFrame] = None,
+    open_4h: Optional[pd.DataFrame] = None,
 ) -> List[Dict[str, Any]]:
     emitted: List[Dict[str, Any]] = []
     ts = close_4h.index[idx_i]
@@ -782,10 +785,7 @@ def _step_bot_c_closed_bar(
     sl_cd_until = pf_c.setdefault("sl_cooldown_until", {})
 
     if ts.hour % 8 == 0:
-        for j, c in enumerate(coins):
-            if abs(float(units_c[c])) > 1e-9:
-                notional_pos = float(units_c[c]) * float(close_4h.loc[prev_ts, c])
-                realized_cash_c -= notional_pos * float(funding_rates_8h[j])
+        realized_cash_c += apply_futures_funding_8h(units_c, close_4h.loc[prev_ts].to_dict(), funding_rates_8h, coins)
 
     atr_prev_c = atr_4h.loc[prev_ts].values
     vrel_prev_c = vol_rel_4h.loc[prev_ts].values
@@ -798,11 +798,15 @@ def _step_bot_c_closed_bar(
         b_hi = float(high_4h.loc[ts, c])
         atr_cj = max(1e-9, float(atr_prev_c[j]))
 
+        b_open = float(open_4h.loc[ts, c]) if (open_4h is not None and ts in open_4h.index and c in open_4h.columns) else None
         if qty_c > 0.0 and float(sl_c.get(c, 0.0)) > 0.0:
             hit_sl_l = b_lo <= float(sl_c[c])
             hit_tp_l = (not hit_sl_l) and float(tp_c.get(c, 0.0)) > 0.0 and b_hi >= float(tp_c[c])
             if hit_sl_l or hit_tp_l:
-                target_px_l = float(sl_c[c]) if hit_sl_l else float(tp_c[c])
+                if b_open is not None:
+                    target_px_l = min(float(sl_c[c]), b_open) if hit_sl_l else max(float(tp_c[c]), b_open)
+                else:
+                    target_px_l = float(sl_c[c]) if hit_sl_l else float(tp_c[c])
                 px_sl = float(np.clip(target_px_l, b_lo, b_hi))
                 pnl_close = qty_c * (px_sl - float(entry_c[c]))
                 fee_close = abs(qty_c * px_sl) * SETTINGS.futures_fee_rate
@@ -843,7 +847,10 @@ def _step_bot_c_closed_bar(
             hit_sl_s = b_hi >= float(sl_c[c])
             hit_tp_s = (not hit_sl_s) and float(tp_c.get(c, 0.0)) > 0.0 and b_lo <= float(tp_c[c])
             if hit_sl_s or hit_tp_s:
-                target_px_s = float(sl_c[c]) if hit_sl_s else float(tp_c[c])
+                if b_open is not None:
+                    target_px_s = max(float(sl_c[c]), b_open) if hit_sl_s else min(float(tp_c[c]), b_open)
+                else:
+                    target_px_s = float(sl_c[c]) if hit_sl_s else float(tp_c[c])
                 px_sl = float(np.clip(target_px_s, b_lo, b_hi))
                 pnl_close = qty_c * (px_sl - float(entry_c[c]))
                 fee_close = abs(qty_c * px_sl) * SETTINGS.futures_fee_rate
@@ -926,9 +933,10 @@ def _step_bot_c_closed_bar(
             wc = np.zeros(len(coins))
         elif dd_guard_c["recovery"]:
             wc = wc * 0.45
+        eff_min_notional_c = max(42.0, 48.0 * (eq_ref / 1000.0))
         force_exit_c = any((abs(float(units_c[c])) > 1e-9 and abs(wc[j]) < 1e-9) or (float(units_c[c]) * wc[j] < -1e-9) for j, c in enumerate(coins))
         has_fresh_open_c = any(
-            abs(float(units_c[c])) <= 1e-9 and abs(wc[j]) >= 0.14 and abs(wc[j]) * eq_ref >= 48.0
+            abs(float(units_c[c])) <= 1e-9 and abs(wc[j]) >= 0.08 and abs(wc[j]) * eq_ref >= eff_min_notional_c
             for j, c in enumerate(coins)
         )
         if float(np.sum(np.abs(wc - cur_wc))) >= 0.28 or force_exit_c or has_fresh_open_c:
@@ -1011,7 +1019,7 @@ def _step_bot_c_closed_bar(
                             }
                             pf_c["trades"].append(tr_trim)
                             emitted.append(tr_trim)
-                elif abs(delta_notional) >= 48.0 or abs(float(units_c[c])) > 1e-9:
+                elif abs(delta_notional) >= eff_min_notional_c or abs(float(units_c[c])) > 1e-9:
                     pnl_real_u = None
                     pnl_real_p = None
                     closed_notional = abs(cur_notional)
@@ -1045,7 +1053,7 @@ def _step_bot_c_closed_bar(
                         pf_c["trades"].append(tr_cls)
                         emitted.append(tr_cls)
 
-                    if abs(target_notional) >= 42.0 and gate_c["approved"] and not rt_cd_active:
+                    if abs(target_notional) >= max(36.0, 42.0 * (eq_ref / 1000.0)) and gate_c["approved"] and not rt_cd_active:
                         fee_open = abs(target_notional) * SETTINGS.futures_fee_rate
                         realized_cash_c -= fee_open
                         pf_c["fees_cum"] = float(pf_c["fees_cum"]) + fee_open
@@ -1309,7 +1317,8 @@ def _step_bot_d_closed_bar(
                         eq_est_d, cash_d, invested_d, px_prev, atr_v * sl_buf_d, dir_prob_up,
                         max_risk_pct=gate_d["effective_risk_pct"],
                     )
-                    if alloc_d >= 48.0 and cash_d >= alloc_d * 1.002:
+                    eff_min_order_d = max(15.0, 48.0 * (eq_est_d / 1000.0))
+                    if alloc_d >= eff_min_order_d and cash_d >= alloc_d * 1.002:
                         px_exec = float(np.clip(px_prev, b_lo, b_hi))
                         fee = alloc_d * SETTINGS.spot_fee_rate
                         qty = alloc_d / px_exec
@@ -1356,6 +1365,8 @@ def _sanitize_portfolio_for_json(pf: Dict[str, Any], coins: List[str]) -> Dict[s
     for dict_key in ("units", "entry", "entry_fee", "peak", "sl", "tp"):
         if dict_key in out and isinstance(out[dict_key], dict):
             out[dict_key] = {c: round(float(out[dict_key].get(c, 0.0)), 8) for c in coins}
+    if "sl_buf" in out and isinstance(out["sl_buf"], dict):
+        out["sl_buf"] = {c: round(float(out["sl_buf"].get(c, 1.0) or 1.0), 4) for c in coins}
     if "partial_taken" in out and isinstance(out["partial_taken"], dict):
         out["partial_taken"] = {c: bool(out["partial_taken"].get(c, False)) for c in coins}
     if "cooldown_step" in out and isinstance(out["cooldown_step"], dict):
@@ -1491,7 +1502,7 @@ def run_four_algorithmic_bots(
         ema21_1h = close_1h.ewm(span=21, adjust=False).mean()
         ema55_1h = close_1h.ewm(span=55, adjust=False).mean()
         breadth_1h_series = (close_1h > ema21_1h).mean(axis=1)
-        adx_1h = pd.DataFrame({c: calc_adx_di(candles_1h[c], 14)[0] for c in coins}).reindex(close_1h.index).bfill()
+        adx_1h = pd.DataFrame({c: calc_adx_di(candles_1h[c], 14)[0] for c in coins}).reindex(close_1h.index).ffill().fillna(20.0)
         if cache_bucket is not None:
             cache_bucket["ind_1h_key"] = key_1h
             cache_bucket["ind_1h"] = {
@@ -1508,8 +1519,8 @@ def run_four_algorithmic_bots(
     low_15m = pd.DataFrame({c: candles_15m[c]["low"] for c in coins}).reindex(close_15m.index).ffill()
     vol_15m = pd.DataFrame({c: candles_15m[c]["volume"] for c in coins}).reindex(close_15m.index).ffill().fillna(1.0)
     vol_rel_15m = vol_15m / (vol_15m.rolling(20, min_periods=5).mean() + 1e-9)
-    atr_15m = pd.DataFrame({c: calc_atr(candles_15m[c], 14) for c in coins}).reindex(close_15m.index).ffill().bfill()
-    rsi_15m = pd.DataFrame({c: calc_rsi(close_15m[c], 14) for c in coins}).bfill()
+    atr_15m = pd.DataFrame({c: calc_atr(candles_15m[c], 14) for c in coins}).reindex(close_15m.index).ffill().fillna(1e-6)
+    rsi_15m = pd.DataFrame({c: calc_rsi(close_15m[c], 14) for c in coins}).ffill().fillna(50.0)
     ema9_15m = close_15m.ewm(span=9, adjust=False).mean()
     ema21_15m = close_15m.ewm(span=21, adjust=False).mean()
     roc10_15m = (close_15m.pct_change(10) * 100.0).fillna(0.0)
@@ -1525,10 +1536,10 @@ def run_four_algorithmic_bots(
             cache_bucket["ind_15m_key"] = key_15m
             cache_bucket["ind_15m"] = {"obv_15m": obv_15m, "ema200_dist_15m": ema200_dist_15m}
 
-    ema21_1h_aligned = ema21_1h.reindex(close_15m.index, method="ffill").bfill()
-    ema55_1h_aligned = ema55_1h.reindex(close_15m.index, method="ffill").bfill()
-    breadth_1h_aligned = breadth_1h_series.reindex(close_15m.index, method="ffill").bfill()
-    adx_1h_aligned = adx_1h.reindex(close_15m.index, method="ffill").bfill()
+    ema21_1h_aligned = ema21_1h.reindex(close_15m.index, method="ffill").ffill().fillna(close_15m)
+    ema55_1h_aligned = ema55_1h.reindex(close_15m.index, method="ffill").ffill().fillna(close_15m)
+    breadth_1h_aligned = breadth_1h_series.reindex(close_15m.index, method="ffill").ffill().fillna(0.5)
+    adx_1h_aligned = adx_1h.reindex(close_15m.index, method="ffill").ffill().fillna(20.0)
 
     # Indicadores 4H, variables ortogonales y detector GMM de 4 regímenes cacheados por vela
     if cache_bucket is not None and cache_bucket.get("ind_4h_key") == key_4h and "ind_4h" in cache_bucket:
@@ -1569,9 +1580,9 @@ def run_four_algorithmic_bots(
         low_4h = pd.DataFrame({c: candles_4h[c]["low"] for c in coins}).reindex(close_4h.index).ffill()
         vol_4h = pd.DataFrame({c: candles_4h[c]["volume"] for c in coins}).reindex(close_4h.index).ffill().fillna(1.0)
         vol_rel_4h = vol_4h / (vol_4h.rolling(20, min_periods=5).mean() + 1e-9)
-        atr_4h = pd.DataFrame({c: calc_atr(candles_4h[c], 14) for c in coins}).reindex(close_4h.index).ffill().bfill()
-        rsi_4h = pd.DataFrame({c: calc_rsi(close_4h[c], 14) for c in coins}).bfill()
-        stoch_4h = pd.DataFrame({c: calc_stoch_k(candles_4h[c], 14, 3) for c in coins}).reindex(close_4h.index).bfill()
+        atr_4h = pd.DataFrame({c: calc_atr(candles_4h[c], 14) for c in coins}).reindex(close_4h.index).ffill().fillna(1e-6)
+        rsi_4h = pd.DataFrame({c: calc_rsi(close_4h[c], 14) for c in coins}).ffill().fillna(50.0)
+        stoch_4h = pd.DataFrame({c: calc_stoch_k(candles_4h[c], 14, 3) for c in coins}).reindex(close_4h.index).ffill().fillna(50.0)
 
         ema9_4h = close_4h.ewm(span=9, adjust=False).mean()
         ema21_4h = close_4h.ewm(span=21, adjust=False).mean()
@@ -1587,9 +1598,9 @@ def run_four_algorithmic_bots(
         mdi_4h = pd.DataFrame(index=close_4h.index, columns=coins, dtype=float)
         for c in coins:
             a_v, p_v, m_v = calc_adx_di(candles_4h[c], 14)
-            adx_4h[c] = a_v.reindex(close_4h.index).bfill()
-            pdi_4h[c] = p_v.reindex(close_4h.index).bfill()
-            mdi_4h[c] = m_v.reindex(close_4h.index).bfill()
+            adx_4h[c] = a_v.reindex(close_4h.index).ffill().fillna(20.0)
+            pdi_4h[c] = p_v.reindex(close_4h.index).ffill().fillna(20.0)
+            mdi_4h[c] = m_v.reindex(close_4h.index).ffill().fillna(20.0)
 
         obv_4h = pd.DataFrame({c: calc_obv_slope(close_4h[c], vol_4h[c], 14) for c in coins}, index=close_4h.index)
         struct_4h = calc_structure_and_btc_metrics(close_4h, high_4h, low_4h, "BTC", 20)
@@ -1656,12 +1667,12 @@ def run_four_algorithmic_bots(
         d_vol_rel = d_vol / (d_vol.rolling(20, min_periods=5).mean() + 1e-9)
         d_rets = d_slice.pct_change().dropna()
         d_vols = compute_gjr_garch_vols(d_rets)
-        sma20_d = d_slice.rolling(20, min_periods=5).mean().bfill()
+        sma20_d = d_slice.rolling(20, min_periods=1).mean().ffill()
         ema12_d = d_slice.ewm(span=12, adjust=False).mean()
         ema26_d = d_slice.ewm(span=26, adjust=False).mean()
         ema50_d = d_slice.ewm(span=50, adjust=False).mean()
         roc14_d = (d_slice.pct_change(14) * 100.0).fillna(0.0)
-        peak15_d = d_slice.rolling(15, min_periods=3).max().bfill()
+        peak15_d = d_slice.rolling(15, min_periods=1).max().ffill()
         macd_d_df = pd.DataFrame({c: compute_macd_pct(d_slice[c])[2] for c in coins})
         bb_pb_d = pd.DataFrame({c: compute_bollinger(d_slice[c], 20, 2.0)[3] for c in coins})
         atr_1d = pd.DataFrame({c: calc_atr(pd.DataFrame({"high": d_hi[c], "low": d_lo[c], "close": d_slice[c]}), 14) for c in coins})
@@ -1856,6 +1867,7 @@ def run_four_algorithmic_bots(
                 risk_mult=reg_mult_map.get(reg_a_i, 0.85),
                 cross_bps_map=cross_bps_map,
                 gatekeeper_cfg=gatekeeper_cfg,
+                bar_open_cur=open_15m.loc[ts].to_dict(),
             )
             pf_a["dates"].append(ts.strftime("%Y-%m-%d %H:%M"))
         last_closed_15m = close_15m.index[-1]
@@ -1915,6 +1927,7 @@ def run_four_algorithmic_bots(
                 oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
                 gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
                 cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h,
+                open_4h=open_4h,
             )
 
         train_start_4h = 55 if eval_start_4h > 90 else 20
@@ -1943,6 +1956,7 @@ def run_four_algorithmic_bots(
             "gov_meta": {
                 "version": int(champ_d.get("version", 1)),
                 "oos_brier_score": champ_d.get("oos_brier_score", 0.0),
+                "oos_brier_skill_score": champ_d.get("oos_brier_skill_score", 0.0),
                 "oos_expectancy_pct": champ_d.get("oos_expectancy_pct", 0.0),
                 "best_oos_brier": champ_d.get("best_oos_brier", champ_d.get("oos_brier_score", 0.0)),
                 "best_oos_expectancy_pct": champ_d.get("best_oos_expectancy_pct", champ_d.get("oos_expectancy_pct", 0.0)),
@@ -1967,6 +1981,7 @@ def run_four_algorithmic_bots(
                 pf_d["gov_meta"] = {
                     "version": int(champ_d.get("version", 1)),
                     "oos_brier_score": champ_d.get("oos_brier_score", 0.0),
+                    "oos_brier_skill_score": champ_d.get("oos_brier_skill_score", 0.0),
                     "oos_expectancy_pct": champ_d.get("oos_expectancy_pct", 0.0),
                     "best_oos_brier": champ_d.get("best_oos_brier", champ_d.get("oos_brier_score", 0.0)),
                     "best_oos_expectancy_pct": champ_d.get("best_oos_expectancy_pct", champ_d.get("oos_expectancy_pct", 0.0)),
@@ -2018,6 +2033,8 @@ def run_four_algorithmic_bots(
             for dk in ("units", "entry", "entry_fee", "peak", "sl", "tp"):
                 if dk in pf_obj and isinstance(pf_obj[dk], dict):
                     pf_obj[dk] = {c: float(pf_obj[dk].get(c, 0.0)) for c in coins}
+            if "sl_buf" in pf_obj and isinstance(pf_obj["sl_buf"], dict):
+                pf_obj["sl_buf"] = {c: float(pf_obj["sl_buf"].get(c, 1.0) or 1.0) for c in coins}
             if "partial_taken" in pf_obj and isinstance(pf_obj["partial_taken"], dict):
                 pf_obj["partial_taken"] = {c: bool(pf_obj["partial_taken"].get(c, False)) for c in coins}
             pf_obj["dates"] = list(pf_obj.get("dates") or [])
@@ -2052,6 +2069,7 @@ def run_four_algorithmic_bots(
             pf_d["gov_meta"] = {
                 "version": int(live_champ_bundle.get("version", 1)),
                 "oos_brier_score": live_champ_bundle.get("oos_brier_score", 0.0),
+                "oos_brier_skill_score": live_champ_bundle.get("oos_brier_skill_score", 0.0),
                 "oos_expectancy_pct": live_champ_bundle.get("oos_expectancy_pct", 0.0),
                 "best_oos_brier": live_champ_bundle.get("best_oos_brier", live_champ_bundle.get("oos_brier_score", 0.0)),
                 "best_oos_expectancy_pct": live_champ_bundle.get("best_oos_expectancy_pct", live_champ_bundle.get("oos_expectancy_pct", 0.0)),
@@ -2106,6 +2124,7 @@ def run_four_algorithmic_bots(
                 risk_mult=reg_mult_map.get(reg_a_i, 0.85),
                 cross_bps_map=cross_bps_map,
                 gatekeeper_cfg=gatekeeper_cfg,
+                bar_open_cur=open_15m.loc[ts].to_dict(),
             )
             pf_a["dates"].append(ts_str)
             pf_a["last_closed_bar"] = ts_str
@@ -2141,6 +2160,7 @@ def run_four_algorithmic_bots(
                 oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
                 gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
                 cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h,
+                open_4h=open_4h,
             )
             for tr_new in em_c:
                 inc_new_orders.append(_enrich_order_meta(tr_new, pf_c["inception_utc"], pf_c["eq_curve"][-1]))
@@ -2286,6 +2306,7 @@ def run_four_algorithmic_bots(
     pf_d["gov_meta"] = {
         "version": int(live_champ_bundle.get("version", 1)),
         "oos_brier_score": float(live_champ_bundle.get("oos_brier_score", 0.0)),
+        "oos_brier_skill_score": float(live_champ_bundle.get("oos_brier_skill_score", 0.0)),
         "oos_expectancy_pct": float(live_champ_bundle.get("oos_expectancy_pct", 0.0)),
         "best_oos_brier": float(live_champ_bundle.get("best_oos_brier", live_champ_bundle.get("oos_brier_score", 0.0))),
         "best_oos_expectancy_pct": float(live_champ_bundle.get("best_oos_expectancy_pct", live_champ_bundle.get("oos_expectancy_pct", 0.0))),
@@ -2558,6 +2579,7 @@ def run_four_algorithmic_bots(
     gov_meta = {
         "version": int(live_champ_bundle.get("version", 1)),
         "oos_brier_score": float(live_champ_bundle.get("oos_brier_score", 0.0)),
+        "oos_brier_skill_score": float(live_champ_bundle.get("oos_brier_skill_score", 0.0)),
         "oos_expectancy_pct": float(live_champ_bundle.get("oos_expectancy_pct", 0.0)),
         "best_oos_brier": float(live_champ_bundle.get("best_oos_brier", live_champ_bundle.get("oos_brier_score", 0.0))),
         "best_oos_expectancy_pct": float(live_champ_bundle.get("best_oos_expectancy_pct", live_champ_bundle.get("oos_expectancy_pct", 0.0))),
@@ -2587,6 +2609,30 @@ def run_four_algorithmic_bots(
         for c in coins
         if float(market_snapshot[c].get("funding_rate_8h_pct", 0.0)) >= 0.03
     ]
+    total_eq_agg = float(eq_a_final + eq_b_final + eq_c_final + eq_d_final)
+    gross_exp_agg = 0.0
+    net_dir_agg = 0.0
+    btc_beta_num = 0.0
+    for h_list in (hold_a, hold_b, hold_c, hold_d):
+        for h_row in h_list:
+            c_h = str(h_row.get("coin") or "")
+            if c_h == "USDT":
+                continue
+            not_u = abs(float(h_row.get("notional_usd") or 0.0))
+            sgn_h = -1.0 if h_row.get("side") == "SHORT" else 1.0
+            signed_u = sgn_h * not_u
+            gross_exp_agg += not_u
+            net_dir_agg += signed_u
+            corr_h = float(btc_corr_4h.loc[last_4h, c_h]) if (c_h in btc_corr_4h.columns and last_4h in btc_corr_4h.index) else 0.7
+            btc_beta_num += signed_u * corr_h
+    agg_telem = {
+        "mode": "READ_ONLY_TELEMETRY",
+        "total_equity_usd": round(total_eq_agg, 2),
+        "gross_exposure_usd": round(gross_exp_agg, 2),
+        "net_directional_usd": round(net_dir_agg, 2),
+        "net_exposure_pct": round((net_dir_agg / max(total_eq_agg, 1e-6)) * 100.0, 2),
+        "aggregate_btc_beta": round(btc_beta_num / max(total_eq_agg, 1e-6), 3),
+    }
     supervisor_3tier = {
         "schema_version": STATEFUL_LEDGER_SCHEMA,
         "tier1_predictive": {
@@ -2595,6 +2641,7 @@ def run_four_algorithmic_bots(
             "features_count": 15,
             "flow_variables": ["Pendiente OBV", "Distancia EMA200", "Posición Rango 20p", "Beta / Fuerza Relativa BTC", "Ratio Open Interest / Volumen SWAP"],
             "oos_brier_score": round(float(gov_meta.get("oos_brier_score", 0.0)), 4),
+            "oos_brier_skill_score": round(float(gov_meta.get("oos_brier_skill_score", 0.0)), 4),
             "oos_expectancy_pct": round(float(gov_meta.get("oos_expectancy_pct", 0.0)), 3),
             "best_oos_brier": round(float(gov_meta.get("best_oos_brier", 0.0)), 4),
             "best_oos_expectancy_pct": round(float(gov_meta.get("best_oos_expectancy_pct", 0.0)), 3),
@@ -2643,6 +2690,7 @@ def run_four_algorithmic_bots(
             "idle_usdt_bot_d": round(cash_d, 2),
             "opportunities": carry_opps,
         },
+        "portfolio_aggregate_telemetry": agg_telem,
     }
 
     bots_dict = {

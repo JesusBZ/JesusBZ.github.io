@@ -31,11 +31,14 @@ from src.strategies.quant_bots_rules import (  # noqa: E402
     GENESIS_HASH,
     BotAConfig,
     RiskGatekeeperConfig,
+    advance_drawdown_guard_state,
     append_orders_sha256_chain,
+    apply_futures_funding_8h,
     build_ta_feature_tensor,
     calc_adx_di,
     calc_atr,
     calc_futures_account_state,
+    calc_metrics,
     calc_obv_slope,
     calc_rsi,
     calc_stoch_k,
@@ -1668,6 +1671,206 @@ class TestQuantBotsRules(unittest.TestCase):
         vols_1 = compute_gjr_garch_vols(rets_base, refit_every=30, min_train=60)
         vols_2 = compute_gjr_garch_vols(rets_fut, refit_every=30, min_train=60)
         pd.testing.assert_frame_equal(vols_1.iloc[:110], vols_2.iloc[:110])
+
+    def test_44_ohlc_bounds_reject_out_of_range_and_audit_seal_catches_pnl_tamper(self) -> None:
+        bad_order = [{
+            "bot_id": "bot_a", "time_utc": "2026-12-01 10:00 UTC",
+            "instrument": "BTC-USDT", "side_type": "BUY",
+            "units": 0.01, "price": 50000.0, "bar_low": 100.0, "bar_high": 110.0,
+        }]
+        with self.assertRaises(ValueError):
+            sign_orders_sha256_chain(bad_order, GENESIS_HASH)
+
+        good_init = [{
+            "bot_id": "bot_a", "time_utc": "2026-12-01 10:00 UTC",
+            "instrument": "BTC-USDT", "side_type": "BUY",
+            "units": 1.0, "price": 105.0, "bar_low": 100.0, "bar_high": 110.0,
+            "sl_price": 98.0, "tp_price": 118.0, "notional_usd": 105.0, "fee_usd": 0.126,
+        }]
+        signed, root = sign_orders_sha256_chain(good_init, GENESIS_HASH)
+        with self.assertRaises(ValueError):
+            append_orders_sha256_chain(signed, bad_order, GENESIS_HASH)
+
+        close_ord = [{
+            "bot_id": "bot_a", "time_utc": "2026-12-01 12:00 UTC",
+            "instrument": "BTC-USDT", "side_type": "SELL",
+            "units": 1.0, "price": 109.0, "bar_low": 104.0, "bar_high": 110.0,
+            "notional_usd": 109.0, "fee_usd": 0.131,
+            "realized_pnl_usd": 3.74, "realized_pnl_pct": 3.57,
+        }]
+        extended, root_ext = append_orders_sha256_chain(signed, close_ord, GENESIS_HASH)
+        ok, vh, vb, errs = verify_orders_sha256_chain(extended, GENESIS_HASH, root_ext)
+        self.assertTrue(ok, msg=f"Errores inesperados: {errs}")
+        self.assertEqual(vh, 2)
+        self.assertEqual(vb, 2)
+        self.assertIn("audit_seal_sha256", extended[1])
+
+        # Manipular realized_pnl_usd debe ser rechazado aunque el canonical_payload de 10 campos no cambie
+        tampered = [dict(extended[0]), dict(extended[1])]
+        tampered[1]["realized_pnl_usd"] = 99999.0
+        ok_bad, _, _, bad_errs = verify_orders_sha256_chain(tampered, GENESIS_HASH, root_ext)
+        self.assertFalse(ok_bad)
+        self.assertTrue(any("auditoría" in e for e in bad_errs))
+
+        # Órdenes heredadas sin audit_seal_sha256 siguen siendo 100% válidas
+        legacy = [dict(extended[0]), dict(extended[1])]
+        for it in legacy:
+            it.pop("audit_seal_sha256", None)
+        ok_leg, _, _, errs_leg = verify_orders_sha256_chain(legacy, GENESIS_HASH, root_ext)
+        self.assertTrue(ok_leg, msg=f"Regresión en órdenes históricas: {errs_leg}")
+
+    def test_45_bot_c_real_stop_distance_risk_cap_and_funding_accrual(self) -> None:
+        atr_v = np.array([2.5, 2.2, 2.1, 2.4, 2.0, 1.9])
+        px_v = np.array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0])
+        wc = step_bot_c_futures(
+            px_v=px_v,
+            e21_v=np.array([96.0, 96.0, 96.0, 104.0, 104.0, 104.0]),
+            e55_v=np.array([92.0, 92.0, 92.0, 108.0, 108.0, 108.0]),
+            r24_v=np.array([7.0, 6.5, 6.0, -7.0, -6.5, -6.0]),
+            mh_v=np.array([0.8, 0.7, 0.6, -0.8, -0.7, -0.6]),
+            pb_v=np.array([0.85, 0.82, 0.78, 0.15, 0.18, 0.22]),
+            adx_v=np.array([30.0] * 6),
+            pdi_v=np.array([29.0, 29.0, 29.0, 12.0, 12.0, 12.0]),
+            mdi_v=np.array([12.0, 12.0, 12.0, 29.0, 29.0, 29.0]),
+            atr_v=atr_v,
+            regime_code="MERCADO_LATERAL",
+            btc_corr_v=np.array([0.90] * 6),
+        )
+        atr_pcts = atr_v / px_v
+        stop_dists = np.maximum(0.018, 2.85 * atr_pcts)
+        per_leg_risks = np.abs(wc) * stop_dists
+        self.assertTrue(np.all(per_leg_risks <= 0.0095 + 1e-6))
+        self.assertLess(float(np.sum(per_leg_risks)), 0.055)
+
+        # Sensibilidad de carry 8h (550x) diferencia claramente par con funding negativo frente a positivo
+        wc_pos_f = step_bot_c_futures(
+            px_v=px_v[:2], e21_v=np.array([96.0, 96.0]), e55_v=np.array([92.0, 92.0]),
+            r24_v=np.array([2.2, 2.2]), mh_v=np.array([-0.15, -0.15]), pb_v=np.array([0.70, 0.70]),
+            adx_v=np.array([28.0, 28.0]), pdi_v=np.array([28.0, 28.0]), mdi_v=np.array([14.0, 14.0]),
+            atr_v=np.array([3.0, 3.0]), funding_8h=np.array([-0.0005, 0.0005]),
+        )
+        self.assertGreater(wc_pos_f[0], 0.0)
+        self.assertEqual(wc_pos_f[1], 0.0)
+
+        # Contabilidad simétrica de funding 8h: Short cobra funding positivo, Long paga funding positivo
+        delta_cash = apply_futures_funding_8h(
+            {"BTC": 1.0, "ETH": -2.0}, {"BTC": 100.0, "ETH": 50.0}, np.array([0.0005, 0.0010]), ["BTC", "ETH"]
+        )
+        self.assertAlmostEqual(delta_cash, (-100.0 * 0.0005) + (100.0 * 0.0010), places=6)
+
+    def test_46_same_window_champion_challenger_brier_skill_and_100pct_refit(self) -> None:
+        rng = np.random.default_rng(77)
+        n_rows = 220
+        X = rng.normal(0.0, 1.0, size=(n_rows, 10))
+        sig = 0.015 * X[:, 0] - 0.010 * X[:, 1] + rng.normal(0.0, 0.008, size=n_rows)
+        yc = np.where(sig > 0.004, 2, np.where(sig < -0.004, 0, 1))
+        bundle1 = fit_supervised_3class_ensemble(X, yc, sig, purge_samples=16, seed=101)
+        self.assertEqual(bundle1["train_samples"], n_rows)
+        self.assertLess(bundle1["oos_train_samples"], n_rows)
+        self.assertFalse(bundle1["mlp_clf"].early_stopping)
+        self.assertIn("oos_baseline_brier", bundle1)
+        self.assertIn("oos_brier_skill_score", bundle1)
+
+        champ1, dec1 = govern_champion_challenger(None, bundle1, "2026-12-01 00:00")
+        self.assertTrue(dec1["promoted"])
+        self.assertNotIn("_val_data", champ1)
+
+        X2 = np.vstack([X, rng.normal(0.0, 1.0, size=(40, 10))])
+        sig2 = np.concatenate([sig, 0.015 * X2[-40:, 0] - 0.010 * X2[-40:, 1] + rng.normal(0.0, 0.008, size=40)])
+        yc2 = np.where(sig2 > 0.004, 2, np.where(sig2 < -0.004, 0, 1))
+        bundle2 = fit_supervised_3class_ensemble(X2, yc2, sig2, purge_samples=16, seed=101)
+        champ2, dec2 = govern_champion_challenger(champ1, bundle2, "2026-12-02 00:00")
+        self.assertIn("misma ventana OOS", dec2["reason"])
+        self.assertGreaterEqual(champ2["version"], 1)
+
+    def test_47_calc_metrics_standard_sortino_cagr_and_daily_var_aggregation(self) -> None:
+        # 1) CAGR exacto sobre 10 días (+5.0% -> ~493.29%, no capado artificialmente a 86%)
+        rets_10d = np.full(10, (1.05 ** (1.0 / 10.0)) - 1.0)
+        eq_10d = np.concatenate([[1000.0], 1000.0 * np.cumprod(1.0 + rets_10d)])
+        m_10d = calc_metrics(eq_10d, rets_10d, 365.0, "10D Test")
+        self.assertAlmostEqual(m_10d["cagr_pct"], 493.29, delta=1.0)
+
+        # 2) Sortino estándar usa Target Downside Deviation cuadrática media sobre todas las observaciones
+        r_mix = np.array([0.02, -0.01, 0.015, -0.02, 0.01, 0.005, -0.015, 0.025, -0.005, 0.01] * 3)
+        eq_mix = np.concatenate([[1000.0], 1000.0 * np.cumprod(1.0 + r_mix)])
+        m_mix = calc_metrics(eq_mix, r_mix, 365.0, "Sortino TDD")
+        rf_p = 0.04 / 365.0
+        ex = r_mix - rf_p
+        tdd = float(np.sqrt(np.mean(np.minimum(0.0, ex) ** 2)))
+        expected_sortino = round(float(np.mean(ex) / tdd * np.sqrt(365.0)), 2)
+        self.assertAlmostEqual(m_mix["sortino"], expected_sortino, places=2)
+
+        # 3) VaR intradía (15m = 96 barras/día) agrega retornos diarios compuestos en lugar de VaR por barra de 15m
+        rng = np.random.default_rng(55)
+        r_15m = rng.normal(0.0, 0.002, size=96 * 12)
+        eq_15m = np.concatenate([[1000.0], 1000.0 * np.cumprod(1.0 + r_15m)])
+        m_15m = calc_metrics(eq_15m, r_15m, 96.0 * 365.0, "15m VaR")
+        bar_p5 = float(np.percentile(r_15m, 5) * 100.0)
+        self.assertLess(m_15m["var_95_daily_pct"], bar_p5 * 2.5)
+        self.assertLessEqual(m_15m["cvar_95_daily_pct"], m_15m["var_95_daily_pct"])
+
+    def test_48_gap_open_stop_bot_b_obv_filter_bot_d_conviction_gmm_hysteresis_and_o1_dd_guard(self) -> None:
+        from src.strategies.quant_bots_rules import _resolve_regime_with_hysteresis
+
+        # 1) Gap bajista de apertura en BOT A ejecuta SL al open real (94.5), no al nivel teórico del stop (97.0)
+        coins = ["BTC"]
+        st = init_bot_a_state(coins, base_cap=1000.0)
+        st["units"]["BTC"] = 1.0
+        st["entry"]["BTC"] = 100.0
+        st["entry_fee"]["BTC"] = 0.12
+        st["sl"]["BTC"] = 97.0
+        st["tp"]["BTC"] = 107.0
+        st["peak"]["BTC"] = 100.5
+        st["cash_usd"] = 899.88
+        step_bot_a_microtrading(
+            state=st, ts=pd.Timestamp("2026-12-01 10:15"), coins=coins,
+            bar_open_prev={"BTC": 99.5}, bar_close_prev={"BTC": 99.0},
+            bar_close_cur={"BTC": 95.0}, bar_low_cur={"BTC": 94.0}, bar_high_cur={"BTC": 95.5},
+            atr_prev={"BTC": 1.5}, ema9_prev={"BTC": 99.5}, ema21_prev={"BTC": 100.0},
+            ema21_1h_prev={"BTC": 99.0}, ema55_1h_prev={"BTC": 100.0},
+            roc10_prev={"BTC": -1.0}, mh_prev={"BTC": -0.2}, mh_prev2={"BTC": -0.1},
+            pb_prev={"BTC": 0.3}, pb_prev2={"BTC": 0.4}, rsi_prev={"BTC": 42.0},
+            vrel_prev={"BTC": 1.4}, breadth_1h=0.25, cfg=BotAConfig(),
+            bar_open_cur={"BTC": 94.5},
+        )
+        self.assertEqual(st["units"]["BTC"], 0.0)
+        self.assertAlmostEqual(st["trades"][-1]["price"], 94.5, places=4)
+
+        # 2) BOT B rechaza compra en sobreventa si obv_y < 0 ("falling knife")
+        wb_fk, _, _ = step_bot_b_daily(
+            px_y=np.array([90.0, 48.0]), s20_y=np.array([100.0, 54.0]),
+            e12_y=np.array([93.0, 50.0]), e26_y=np.array([96.0, 52.0]), e50_y=np.array([97.0, 53.0]),
+            r14_y=np.array([-3.0, -2.5]), mh_y=np.array([-0.1, -0.2]), pb_y=np.array([0.08, 0.12]),
+            atr_y=np.array([2.0, 1.0]), pk15_y=np.array([105.0, 58.0]),
+            adx_y=np.array([20.0, 20.0]), vol_y=np.array([0.025, 0.025]),
+            cov_lw=np.eye(2) * 0.0005, coins=["BTC", "ETH"],
+            obv_y=np.array([-0.25, -0.15]), regime_code="MERCADO_LATERAL",
+        )
+        self.assertTrue(np.allclose(wb_fk, 0.0))
+
+        # 3) BOT D escala tamaño proporcionalmente a la convicción [0.50x .. 1.00x]
+        al_lo, _ = compute_bot_d_sizing(1000.0, 1000.0, 0.0, 100.0, 1.5, 0.45)
+        al_hi, _ = compute_bot_d_sizing(1000.0, 1000.0, 0.0, 100.0, 1.5, 0.72)
+        self.assertAlmostEqual(al_hi / max(al_lo, 1e-8), 2.0, delta=0.05)
+
+        # 4) Histéresis GMM evita cambios ante diferencias < 0.08 pero responde al instante a ALTA_VOLATILIDAD
+        c2c = {0: "TENDENCIA_ALCISTA", 1: "MERCADO_LATERAL", 2: "TENDENCIA_BAJISTA", 3: "ALTA_VOLATILIDAD"}
+        keep_prev = _resolve_regime_with_hysteresis(np.array([0.46, 0.50, 0.02, 0.02]), c2c, "TENDENCIA_ALCISTA", False, 0.08)
+        self.assertEqual(keep_prev, "TENDENCIA_ALCISTA")
+        switch_ok = _resolve_regime_with_hysteresis(np.array([0.35, 0.55, 0.05, 0.05]), c2c, "TENDENCIA_ALCISTA", False, 0.08)
+        self.assertEqual(switch_ok, "MERCADO_LATERAL")
+        hv_imm = _resolve_regime_with_hysteresis(np.array([0.80, 0.10, 0.05, 0.05]), c2c, "TENDENCIA_ALCISTA", True, 0.08)
+        self.assertEqual(hv_imm, "ALTA_VOLATILIDAD")
+
+        # 5) Guardián de drawdown opera en O(W) sin convertir toda la serie a NumPy (~10,000 barras en < 150 ms)
+        eq_big = [1000.0 + 0.005 * k for k in range(8000)]
+        pf_perf: dict = {}
+        t0 = time.perf_counter()
+        for idx_step in range(1, 2001):
+            eq_big.append(1040.0 + 0.005 * idx_step)
+            advance_drawdown_guard_state(pf_perf, eq_big, dd_limit=-0.085, lookback_bars=540)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.assertLess(elapsed_ms, 150.0)
 
 
 if __name__ == "__main__":

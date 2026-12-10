@@ -213,11 +213,21 @@ def _build_causal_rolling_regimes(
         post = gmm.predict_proba(scaler.transform(feat_mat[k:k_end]))
         for offset, t_idx in enumerate(range(k, k_end)):
             best_c = int(np.argmax(post[offset]))
-            code_t = comp_to_code.get(best_c, "MERCADO_LATERAL")
             q75_val = cv_q75_causal.iloc[t_idx]
             thr_base = float(q75_val) if pd.notna(q75_val) else med_vol
-            if float(cross_vol.iloc[t_idx]) >= max(0.025, 1.35 * thr_base):
+            is_hv_t = float(cross_vol.iloc[t_idx]) >= max(0.025, 1.35 * thr_base)
+            prev_c_bt = codes[t_idx - 1] if t_idx > 0 else None
+            if is_hv_t:
                 code_t = "ALTA_VOLATILIDAD"
+            else:
+                bar_p_bt = {"TENDENCIA_ALCISTA": 0.0, "MERCADO_LATERAL": 0.0, "TENDENCIA_BAJISTA": 0.0, "ALTA_VOLATILIDAD": 0.0}
+                for ci_m, cs_m in comp_to_code.items():
+                    if cs_m in bar_p_bt:
+                        bar_p_bt[cs_m] += float(post[offset][ci_m])
+                code_t = max(bar_p_bt, key=lambda key_c: bar_p_bt[key_c])
+                if code_t != "ALTA_VOLATILIDAD" and prev_c_bt not in (None, "ALTA_VOLATILIDAD") and code_t != prev_c_bt:
+                    if bar_p_bt.get(code_t, 0.0) < bar_p_bt.get(prev_c_bt, 0.0) + 0.08:
+                        code_t = prev_c_bt
             codes[t_idx] = code_t
 
     return pd.Series(codes, index=close_df.index, name="regime_code")
@@ -562,6 +572,7 @@ def _run_bot_a(panel: Dict[str, Any], coins: List[str], cfg: BotAConfig, collect
             regime_code=reg_i,
             spread_bps_map=None,
             risk_mult=reg_mult_map.get(reg_i, 0.85),
+            bar_open_cur={coins[j]: float(o_arr[i, j]) for j in range(n_c)},
         )
         pf_a["dates"].append(ts.strftime("%Y-%m-%d %H:%M"))
         invested_flags.append(any(pf_a["units"][c] > 1e-8 for c in coins))
@@ -601,12 +612,12 @@ def _run_bot_b(coins: List[str], c1d: Dict[str, pd.DataFrame], gatekeeper_cfg: R
     d_vol_rel = d_vol / (d_vol.rolling(20, min_periods=5).mean() + 1e-9)
     d_rets = d_slice.pct_change().dropna()
     d_vols = compute_gjr_garch_vols(d_rets)
-    sma20_d = d_slice.rolling(20, min_periods=5).mean().bfill()
+    sma20_d = d_slice.rolling(20, min_periods=1).mean().ffill()
     ema12_d = d_slice.ewm(span=12, adjust=False).mean()
     ema26_d = d_slice.ewm(span=26, adjust=False).mean()
     ema50_d = d_slice.ewm(span=50, adjust=False).mean()
     roc14_d = (d_slice.pct_change(14) * 100.0).fillna(0.0)
-    peak15_d = d_slice.rolling(15, min_periods=3).max().bfill()
+    peak15_d = d_slice.rolling(15, min_periods=1).max().ffill()
     macd_d_df = pd.DataFrame({c: compute_macd_pct(d_slice[c])[2] for c in coins})
     bb_pb_d = pd.DataFrame({c: compute_bollinger(d_slice[c], 20, 2.0)[3] for c in coins})
     atr_1d = pd.DataFrame({c: calc_atr(pd.DataFrame({"high": d_hi[c], "low": d_lo[c], "close": d_slice[c]}), 14) for c in coins})
@@ -782,7 +793,7 @@ def _run_bots_c_d(
             ema21_4h, ema55_4h, roc24_4h, macd_h_4h, bb_pctb_4h,
             adx_4h, pdi_4h, mdi_4h, atr_4h, vol_rel_4h, fr_vec,
             oi_vol_ratio_vec=None, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
-            gatekeeper_cfg=gatekeeper_cfg,
+            gatekeeper_cfg=gatekeeper_cfg, open_4h=open_4h,
         )
         inv_c.append(any(abs(float(pf_c["units"][c])) > 1e-8 for c in coins))
 
