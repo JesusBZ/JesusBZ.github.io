@@ -5,7 +5,7 @@ services:
     region: frankfurt
     plan: starter
     buildCommand: pip install --upgrade pip==24.3.1 && pip install --only-binary=:all: -r requirements.txt
-    startCommand: python -B main.py --daemon-intraday --serve-web --interval 30
+    startCommand: python -B -OO main.py --daemon-intraday --serve-web --interval 30
     healthCheckPath: /health
     autoDeploy: true
     buildFilter:
@@ -26,6 +26,8 @@ services:
         value: "1"
       - key: PYTHONUNBUFFERED
         value: "1"
+      - key: PYTHONOPTIMIZE
+        value: "2"
       - key: MALLOC_ARENA_MAX
         value: "2"
       - key: OMP_NUM_THREADS
