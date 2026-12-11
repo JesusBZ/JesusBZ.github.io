@@ -12,6 +12,7 @@
     "pree2e": "node tools/make-big-csv.mjs",
     "e2e": "playwright test",
     "lighthouse:ci": "node tools/lighthouse-run.mjs --serve --assert --label ci",
+    "docs:screenshots": "node tools/capture-screenshots.mjs",
     "serve": "node tools/serve.mjs"
   },
   "devDependencies": {

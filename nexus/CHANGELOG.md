@@ -1,5 +1,26 @@
 # Changelog — Nexus Quant FP&A Suite (`nexus/`)
 
+## [Fase 5] — 2026-12-11 — Documentación Integral, Metodología, Diccionario de Datos y Capturas (`feature/nexus-phase-5`)
+
+### Documentación Técnica y Metodológica
+- **Especificación matemática (`nexus/docs/METHODOLOGY.md`):** formalización completa de las ecuaciones implementadas en Fases 1–4 y su correspondencia sección por sección con [`Dashboard.html`](../Dashboard.html) (`§1–§3`): Mulberry32 + Box-Muller, calendario fiscal WMT (`Feb–Ene`), PVM 3 factores y puente EBITDA de 7 barras, Holt-Winters (`add`/`mul`/lineal) con Nelder-Mead AIC, backtest (`MAPE`/`sMAPE`/`MASE`), bootstrap de residuos, `2×12` MA, `Z-MAD`/`IQR`/`GESD`, correlación 6×6 y MCO con diagnósticos (DW, Breusch-Pagan, Jarque-Bera, Cook), elasticidad isoelástica, cópula Cholesky + LHS, DCF/CCC/DuPont y puntaje de Calidad de Datos `0–100`.
+- **Diccionario de datos (`nexus/docs/DATA_DICTIONARY.md`):** documentación de las 36 columnas de `wmt-param-v2`, estructura columnar (`Float64Array`/`Uint32Array`/`Uint8Array`), manifiesto e integridad SHA-256, los 9 slots de mapeo e imputación `costSplit` del importador CSV/JSON, los 35 parámetros de estado compartible por URL, `nexus.scenario.v1` y claves `localStorage`.
+- **Guía de contribución (`nexus/CONTRIBUTING.md`) y portal (`nexus/README.md`):** principios arquitectónicos sin build obligatorio, flujo con fixtures Python (`make_fixtures.py`), presupuestos `budgets.json`, workflows CI/CD y galería integrada de capturas.
+
+### Capturas Reproducibles y Verificación Automatizada Documental
+- **Generador reproducible de capturas (`nexus/tools/capture-screenshots.mjs`, `npm run docs:screenshots`):** captura automatizada con Playwright de los 5 módulos en tema oscuro (incluyendo el Panel de Calidad de Datos tras importar `walmart_wmt.json`) y la vista responsive móvil (`390×844`) en Modo Claro dentro de `nexus/docs/screenshots/` (`0` errores de consola).
+- **Integridad de enlaces Markdown y pruebas (`nexus/tools/check-links.mjs`, `nexus/tests/unit/phase5-docs.test.mjs`):** verificación automática de todos los enlaces e imágenes locales en la documentación (`README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/*.md`), presencia de las 36 columnas del esquema y los 9 slots de mapeo en el diccionario, y documentación completa de los scripts `npm`.
+
+### Verificación Integral (Fase 5)
+- **Lint (`npm run lint`):** `124` archivos JS/MJS, `FinancialDashboard.htm` y `2` workflows CI verificados sin errores.
+- **Enlaces, Docs y SRI (`npm run check:links`):** `25` URLs HTML/meta, `13` IDs DOM/ARIA, `2` assets CSS, `114` enlaces/imágenes Markdown y hash SHA-384 de ECharts `5.6.0` verificados.
+- **Datos (`npm run data:validate`):** `3 / 3` snapshots JSON (`2,592/2,592` filas c/u) con esquema, SHA-256 y reconciliación OK.
+- **Pruebas unitarias (`npm test`):** `47 / 47` aprobadas (incluyendo `phase5-docs.test.mjs`), **97.91% de cobertura de líneas**.
+- **Suite E2E (`npm run e2e`):** `16 / 16` aprobadas (`a11y`, `10× layout`, `perf`, `phase2`, `phase3`, `phase4`, `smoke` con `19` canvas), filtro 100k filas (`p50 = 4.90 ms`, `p95 = 13.10 ms`, `max = 14.60 ms`), Monte Carlo `2,000` (`9.20 ms`) y `10,000` (`26.4 ms`, `20` eventos de progreso, `longTasks = []`).
+- **Lighthouse móvil (`phase5`, `nexus/reports/lighthouse-phase5.json`):** **Performance `93`, Accessibility `100`, Best Practices `100`, SEO `100`**, `FCP: 1.9 s`, `LCP: 2.7 s`, `TBT: 50 ms` (`52 ms`), `CLS: 0.078`, `SI: 1.9 s`, transferencia inicial `266 KB` (`Lighthouse budget assertions PASSED`).
+
+---
+
 ## [Fase 4] — 2026-12-11 — Automatización CI/CD, Esquemas JSON y Calidad de Datos (`feature/nexus-phase-4`)
 
 ### Esquemas JSON Draft 2020-12 y Snapshots Paramétricos Verificados
