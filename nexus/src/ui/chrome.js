@@ -261,12 +261,20 @@ export function renderFooter(state) {
   const el = document.getElementById('nxFooter');
   if (!el) return;
   const rowsCount = state.columnar ? fmtInt(state.columnar.length) : '0';
+  const isCustom = state.datasetKey === 'CUSTOM' && state.importReport;
+  const verVal = isCustom ? 'custom-import-v1' : DATA_SCHEMA_VERSION;
+  const dateVal = isCustom ? (state.importReport.importedAt || DATA_UPDATED_AT) : DATA_UPDATED_AT;
+  const seedVal = isCustom ? `local (${state.customName || 'CSV/JSON'})` : state.seed;
   const leftTxt = t('footer.left', 'Versión datos: {ver} · Actualizado: {dt} · Semilla: {seed} · Registros totales: {n}', {
-    ver: `<strong>${esc(DATA_SCHEMA_VERSION)}</strong>`,
-    dt: `<strong>${esc(DATA_UPDATED_AT)}</strong>`,
-    seed: `<strong id="footerSeedVal">${esc(state.seed)}</strong>`,
+    ver: `<strong>${esc(verVal)}</strong>`,
+    dt: `<strong>${esc(dateVal)}</strong>`,
+    seed: `<strong id="footerSeedVal">${esc(seedVal)}</strong>`,
     n: `<strong>${esc(rowsCount)}</strong>`
   });
-  const rightTxt = esc(t('footer.right', 'Procesamiento 100% en navegador · Datos paramétricos simulados; no son cifras reportadas por Walmart'));
+  const rightTxt = isCustom
+    ? esc(t('footer.rightCustom', 'Procesamiento 100% en navegador · Datos cargados localmente (Calidad {s}/100)', {
+        s: state.importReport.quality?.score ?? 0
+      }))
+    : esc(t('footer.right', 'Procesamiento 100% en navegador · Datos paramétricos simulados; no son cifras reportadas por Walmart'));
   el.innerHTML = `<span>${leftTxt}</span><span>${rightTxt}</span>`;
 }

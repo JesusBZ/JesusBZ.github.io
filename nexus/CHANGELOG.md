@@ -1,5 +1,27 @@
 # Changelog — Nexus Quant FP&A Suite (`nexus/`)
 
+## [Fase 4] — 2026-12-11 — Automatización CI/CD, Esquemas JSON y Calidad de Datos (`feature/nexus-phase-4`)
+
+### Esquemas JSON Draft 2020-12 y Snapshots Paramétricos Verificados
+- **Validador y reconciliador (`nexus/src/data/schema.js`):** implementación pura sin dependencias de `validateJsonSchema` (Draft 2020-12) y `validateDatasetSnapshot`, verificando bandera `simulated === true`, conteo exacto de filas, calendario fiscal WMT (`feb–ene`) e identidades contables (`revReal - cogsReal - opexReal = ebitdaReal` y `ebitdaReal - taxCapex = fcfReal` dentro de `1e-4`).
+- **Esquemas y generación determinista (`nexus/data/*.schema.json`, `nexus/tools/generate-data.mjs`, `nexus/tools/validate-data.mjs`):** materialización y validación SHA-256 de `nexus/data/walmart_wmt.json`, `retail_club.json`, `retail_omni.json` (`2,592` filas cada uno) y `manifest.json`, con soporte CLI `--seed`, `--date` y `--update-version`.
+
+### Motor de Calidad de Datos, Reconciliación EBITDA y Panel UI (`#importReport`)
+- **Motor analítico (`nexus/src/import/quality.js`, `nexus/src/import/mapper.js`, `nexus/src/workers/*`):** inferencia automática de tipos (`date_ym`, `numeric`, `categorical`, `empty`), detección `O(N)` de atípicos Z-MAD (`> 3.5`), IQR (`1.5× IQR`) y valores negativos sobre `Float64Array`, puntaje compuesto `0–100` (`Completitud 35` + `Esquema 20` + `Unicidad/Atípicos 20` + `Reconciliación 25`), soporte opcional de `OPEX` y `EBITDA` reportado con tolerancia configurable (`±0.5%` / `±$1`), preservación del grano `segment` cuando existe en el archivo e importación directa de snapshots JSON `{ rows: [...] }`.
+- **Panel "Calidad de datos" sin alterar la visual inicial (`nexus/src/ui/views/explorer.js`, `nexus/src/ui/chrome.js`, `nexus/src/core/i18n-en.js`, `css/nexus-analytics-suite.css`, `FinancialDashboard.htm`):** barra de calidad e indicadores dentro de `#importReport` al importar archivos locales en Módulo 5 (`?v=20261211e`), más pie de página `#nxFooter` dinámico (`custom-import-v1` para cargas locales y `wmt-param-v2` / `DATA_UPDATED_AT` / semilla para datos paramétricos).
+
+### Automatización CI/CD y Presupuestos Lighthouse
+- **CLI de calidad (`nexus/tools/lint.mjs`, `nexus/tools/check-links.mjs`, `nexus/tools/lighthouse-run.mjs`, `nexus/budgets.json`, `nexus/package.json`):** nuevos scripts `lint`, `check:links` (enlaces HTML/meta/JSON-LD, IDs DOM/ARIA, assets CSS y hash SRI SHA-384 real de ECharts 5.6.0), `data:generate`, `data:validate` y `lighthouse:ci` (`--serve --assert`).
+- **GitHub Actions (`.github/workflows/nexus-ci.yml`, `.github/workflows/nexus-data-refresh.yml`):** workflow `Nexus_Quant_CI_Quality_Gate` para validación en `push`/`pull_request` (lint, enlaces/SRI, esquemas, unitarias, E2E y Lighthouse CI previo al gate de Pages) y workflow programado semanal `Nexus_Parametric_Data_Refresh` (`cron: '15 6 * * 1'`) sin interferir con `run_bot.yml`.
+
+### Verificación Integral (Fase 4)
+- **Lint (`npm run lint`):** `122` archivos JS/MJS, `FinancialDashboard.htm` y `2` workflows CI verificados sin errores.
+- **Enlaces y SRI (`npm run check:links`):** `25` URLs HTML/meta, `13` IDs DOM/ARIA, `2` assets CSS y hash SHA-384 de ECharts 5.6.0 verificados.
+- **Datos (`npm run data:validate`):** `3 / 3` snapshots JSON (`2,592/2,592` filas c/u) con esquema, SHA-256 y reconciliación OK.
+- **Pruebas unitarias (`npm test`):** `44 / 44` aprobadas (incluyendo `phase4-quality-schema.test.mjs`), **97.91% de cobertura de líneas**.
+- **Suite E2E (`npm run e2e`):** `16 / 16` aprobadas (`a11y`, `10× layout`, `perf`, `phase2`, `phase3`, `phase4`, `smoke` con `19` canvas), filtro 100k filas (`p50 = 6.10 ms`, `p95 = 12.20 ms`, `max = 14.90 ms`), Monte Carlo `2,000` (`10.40 ms`) y `10,000` (`35.2 ms`, `20` eventos de progreso, `longTasks = []`).
+- **Lighthouse móvil (`phase4`, `nexus/reports/lighthouse-phase4.json`):** **Performance `92`, Accessibility `100`, Best Practices `100`, SEO `100`**, `FCP: 2.1 s`, `LCP: 3.0 s`, `TBT: 50 ms` (`46 ms`), `CLS: 0.078`, `SI: 2.1 s`, transferencia inicial `266 KB` (`Lighthouse budget assertions PASSED`).
+
 ## [Fase 3.1] — 2026-12-11 — Botonera y solapamientos (`feature/nexus-phase-3`)
 
 ### Cabecera, Botonera Agrupada y Barra de Filtros

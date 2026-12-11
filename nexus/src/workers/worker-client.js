@@ -192,7 +192,11 @@ export function createWorkerClient() {
     if (type === 'PARSE_FILE') {
       const file = payload?.file;
       if (/\.json$/i.test(file.name)) {
-        const arr = JSON.parse(await file.text());
+        const parsedJson = JSON.parse(await file.text());
+        const arr = Array.isArray(parsedJson) ? parsedJson : parsedJson?.rows;
+        if (!Array.isArray(arr) || arr.length === 0 || typeof arr[0] !== 'object') {
+          throw new Error('El JSON debe ser un arreglo de objetos o { rows: [...] } con encabezados.');
+        }
         const headers = Object.keys(arr[0]);
         inlineImport = { headers, rows: arr, isArrayRows: false, fileName: file.name };
         return { cancelled: false, result: { headers, rowCount: arr.length, fileName: file.name, suggested: suggestMapping(headers) } };

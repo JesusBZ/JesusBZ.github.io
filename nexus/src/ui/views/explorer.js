@@ -102,19 +102,99 @@ export function renderImportReportDom(report) {
     ? exclEntries.map(([k, v]) => `${esc(reasonMap[k] || k)}: <strong>${v}</strong>`).join(' &middot; ')
     : esc(t('ex.impNone', 'Ninguna'));
 
-  const titleTxt = t('ex.impReportTitle', 'Reporte de Calidad de Importación ({mode} decimal · costSplit {split}%)', {
+  const q = report.quality || {
+    score: 0,
+    tier: 'warn',
+    breakdown: { completeness: 0, schema: 0, consistency: 0, reconciliation: 0 }
+  };
+  const tierLabels = {
+    good: t('dq.tierGood', 'Óptima'),
+    warn: t('dq.tierWarn', 'Aceptable'),
+    risk: t('dq.tierRisk', 'Crítica')
+  };
+  const tierTxt = tierLabels[q.tier] || q.tier;
+
+  const titleTxt = t('dq.panelTitle', 'Panel de Calidad de Datos ({mode} decimal · costSplit {split}%)', {
     mode: report.decimalMode,
     split: (report.costSplit * 100).toFixed(0)
   });
 
+  const typeErrorsTotal = Object.values(report.typeErrorsByField || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+  const out = report.outliers || { zMadCount: 0, iqrCount: 0, negativeCount: 0 };
+  const recon = report.reconciliation || { mode: 'derived', checkedRows: 0, passedRows: 0, failedRows: 0, maxAbsDiff: 0, samples: [] };
+
+  let reconBadgeTxt;
+  if (recon.mode === 'explicit') {
+    reconBadgeTxt = recon.failedRows === 0
+      ? t('dq.reconPass', '{ok}/{tot} OK (máx Δ {diff})', { ok: fmtInt(recon.passedRows), tot: fmtInt(recon.checkedRows), diff: fmtMoney(recon.maxAbsDiff, true) })
+      : t('dq.reconFail', '{ok}/{tot} OK · {bad} fuera tol. (máx Δ {diff})', {
+          ok: fmtInt(recon.passedRows),
+          tot: fmtInt(recon.checkedRows),
+          bad: fmtInt(recon.failedRows),
+          diff: fmtMoney(recon.maxAbsDiff, true)
+        });
+  } else {
+    reconBadgeTxt = t('dq.reconDerived', 'Derivada por identidad EBITDA (Ingresos − Costos)');
+  }
+
+  const subCards = [
+    { lbl: t('dq.subComp', 'Completitud'), val: q.breakdown?.completeness ?? 0, max: 35 },
+    { lbl: t('dq.subSchema', 'Esquema y Tipos'), val: q.breakdown?.schema ?? 0, max: 20 },
+    { lbl: t('dq.subCons', 'Unicidad y Outliers'), val: q.breakdown?.consistency ?? 0, max: 20 },
+    { lbl: t('dq.subRecon', 'Reconciliación EBITDA'), val: q.breakdown?.reconciliation ?? 0, max: 25 }
+  ];
+
+  const breakdownHtml = '<div class="nx-dq-grid">' + subCards.map((c) => {
+    const pct = Math.max(0, Math.min(100, (c.val / c.max) * 100));
+    return `<div class="nx-dq-card">` +
+      `<div class="nx-dq-card-top"><span>${esc(c.lbl)}</span><strong>${c.val.toFixed(1)} / ${c.max}</strong></div>` +
+      `<div class="nx-dq-bar" aria-hidden="true"><span style="width:${pct.toFixed(1)}%"></span></div>` +
+      '</div>';
+  }).join('') + '</div>';
+
+  const typeNames = {
+    date_ym: t('dq.typeDate', 'fecha'),
+    numeric: t('dq.typeNum', 'numérico'),
+    categorical: t('dq.typeCat', 'texto'),
+    empty: t('dq.typeEmpty', 'vacía')
+  };
+  const schemaChips = Array.isArray(report.columnSchema) && report.columnSchema.length
+    ? `<div class="nx-dq-schema"><strong>${esc(t('dq.schemaLbl', 'Esquema detectado:'))}</strong> ` +
+      report.columnSchema.slice(0, 12).map((cs) => (
+        `<span class="nx-dq-chip" title="${esc(cs.name)} (${cs.typeConfidence})">${esc(cs.name)}: <em>${esc(typeNames[cs.inferredType] || cs.inferredType)}</em></span>`
+      )).join(' ') +
+      (report.columnSchema.length > 12 ? `<span class="nx-dq-chip">+${report.columnSchema.length - 12}</span>` : '') +
+      '</div>'
+    : '';
+
+  const warningsHtml = Array.isArray(report.schemaWarnings) && report.schemaWarnings.length
+    ? `<div class="nx-dq-warn delta-neg">${report.schemaWarnings.map((w) => esc(w)).join(' · ')}</div>`
+    : '';
+
+  const reconSamplesHtml = recon.mode === 'explicit' && Array.isArray(recon.samples) && recon.samples.length
+    ? `<div class="nx-dq-warn delta-neg"><strong>${esc(t('dq.reconDiffTitle', 'Muestras fuera de tolerancia (Ingresos − Costos ≠ EBITDA):'))}</strong> ` +
+      recon.samples.map((s) => `${esc(s.ym)}/${esc(s.unit)} (Δ ${fmtMoney(s.diff, true)})`).join(' · ') +
+      '</div>'
+    : '';
+
   box.innerHTML =
+    `<div class="nx-dq-header">` +
     `<div class="nx-import-report-title">${esc(titleTxt)}</div>` +
+    `<span id="importQualityScore" class="nx-dq-badge sev-${esc(q.tier)}">${esc(t('dq.scoreBadge', 'Calidad {s}/100 · {tier}', { s: q.score, tier: tierTxt }))}</span>` +
+    `</div>` +
+    breakdownHtml +
     `<div class="nx-import-kpis">` +
     `<span>${esc(t('ex.impRead', 'Filas leídas:'))} <strong>${fmtInt(report.totalRows)}</strong></span>` +
     `<span class="delta-pos">${esc(t('ex.impValid', 'Válidas:'))} <strong>${fmtInt(report.validRows)}</strong></span>` +
     `<span class="${totalExcl > 0 ? 'delta-neg' : 'delta-neu'}">${esc(t('ex.impExcl', 'Excluidas:'))} <strong id="importExclCount">${fmtInt(totalExcl)}</strong> (${exclTxt})</span>` +
-    `<span>${esc(t('ex.impDup', 'Duplicados:'))} <strong>${fmtInt(report.duplicates)}</strong></span>` +
+    `<span class="${report.duplicates > 0 ? 'delta-neg' : 'delta-neu'}">${esc(t('ex.impDup', 'Duplicados:'))} <strong id="importDupCount">${fmtInt(report.duplicates)}</strong></span>` +
+    `<span class="${typeErrorsTotal > 0 ? 'delta-neg' : 'delta-neu'}">${esc(t('dq.typeErrs', 'Errores de tipo:'))} <strong id="importTypeErrCount">${fmtInt(typeErrorsTotal)}</strong></span>` +
+    `<span class="${(out.zMadCount || 0) > 0 ? 'delta-neg' : 'delta-neu'}">${esc(t('dq.outliersLbl', 'Atípicos (Z-MAD / IQR):'))} <strong id="importOutlierCount">${fmtInt(out.zMadCount || 0)}</strong> / ${fmtInt(out.iqrCount || 0)}</span>` +
+    `<span class="${recon.failedRows > 0 ? 'delta-neg' : 'delta-pos'}">${esc(t('dq.reconLbl', 'Reconciliación:'))} <strong id="importReconStatus">${esc(reconBadgeTxt)}</strong></span>` +
     `</div>` +
+    schemaChips +
+    warningsHtml +
+    reconSamplesHtml +
     `<div class="nx-import-derived"><strong>${esc(t('ex.impDerived', 'Campos derivados/faltantes:'))}</strong> ${(report.derivedFields || []).map((d) => esc(d)).join(' | ')}</div>`;
 }
 

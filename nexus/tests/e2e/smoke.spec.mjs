@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { test, expect } from './fixtures.mjs';
+import { DATA_UPDATED_AT } from '../../src/core/version.js';
 
 const CHART_IDS = [
   { tab: 'view-bi', id: 'cBiTrend' },
@@ -50,7 +51,7 @@ test('smoke test: 19 ECharts canvases, zero console errors, transparency/footer,
   expect(tagText).toContain('Datos paramétricos simulados; no son cifras reportadas por Walmart');
   const footerText = await page.locator('#nxFooter').innerText();
   expect(footerText).toContain('wmt-param-v2');
-  expect(footerText).toContain('2026-12-11');
+  expect(footerText).toContain(DATA_UPDATED_AT);
   expect(footerText).toContain('20261121');
 
   const defaultRev = await page.locator('#kpiRevVal').innerText();

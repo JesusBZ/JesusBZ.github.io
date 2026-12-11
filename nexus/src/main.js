@@ -643,6 +643,7 @@ function bootstrapNexus() {
     const inpSeed = document.getElementById('inpSeed');
     if (inpSeed) inpSeed.value = String(seed);
     populateFilterDropdowns(store.getState());
+    syncSelectTitles();
     renderFooter(store.getState());
     trackPending(() => client.setDataset(serializeColumnar(col))).catch((err) => showViewError(viewKeyFromTab(store.getState().activeTab), err, () => refreshAll()));
   }
@@ -686,25 +687,39 @@ function bootstrapNexus() {
     const box = document.getElementById('csvMapperBox');
     if (!box) return;
     box.style.display = 'grid';
+    const labelKeyMap = {
+      mapDate: 'imp.mapDate',
+      mapUnit: 'imp.mapUnit',
+      mapRegion: 'imp.mapRegion',
+      mapRev: 'imp.mapRev',
+      mapBgt: 'imp.mapBgt',
+      mapCost: 'imp.mapCost',
+      mapQty: 'imp.mapQty',
+      mapOpex: 'imp.mapOpex',
+      mapEbitda: 'imp.mapEbitda'
+    };
+    const noneLbl = esc(t('imp.noneCol', '(Sin columna / Derivar)'));
     const fieldsHtml = suggested.map((md) => {
-      const opts = '<option value="__NONE__">(Sin columna / Derivar)</option>' + headers.map((h) => (
+      const opts = `<option value="__NONE__">${noneLbl}</option>` + headers.map((h) => (
         `<option value="${esc(h)}"${h === md.guess ? ' selected' : ''}>${esc(h)}</option>`
       )).join('');
-      return `<div class="nx-field"><label class="nx-label" for="${md.id}">${esc(md.label)}</label>` +
+      const lbl = t(labelKeyMap[md.id] || 'imp.mapGeneric', md.label);
+      return `<div class="nx-field"><label class="nx-label" for="${md.id}">${esc(lbl)}</label>` +
         `<select class="nx-select" id="${md.id}">${opts}</select></div>`;
     }).join('');
     const optsHtml =
-      '<div class="nx-field"><label class="nx-label" for="mapDecimal">Formato Decimal</label>' +
+      `<div class="nx-field"><label class="nx-label" for="mapDecimal">${esc(t('imp.decLabel', 'Formato Decimal'))}</label>` +
       '<select class="nx-select" id="mapDecimal">' +
-      '<option value="auto" selected>Auto-detectar (. / ,)</option>' +
-      '<option value="dot">Punto decimal (1,234.56)</option>' +
-      '<option value="comma">Coma decimal (1.234,56)</option>' +
+      `<option value="auto" selected>${esc(t('imp.decAuto', 'Auto-detectar (. / ,)'))}</option>` +
+      `<option value="dot">${esc(t('imp.decDot', 'Punto decimal (1,234.56)'))}</option>` +
+      `<option value="comma">${esc(t('imp.decComma', 'Coma decimal (1.234,56)'))}</option>` +
       '</select></div>' +
-      '<div class="nx-field"><label class="nx-label" for="mapCostSplit">Reparto Costo COGS (%)</label>' +
+      `<div class="nx-field"><label class="nx-label" for="mapCostSplit">${esc(t('imp.splitLabel', 'Reparto Costo COGS (%)'))}</label>` +
       '<input type="number" class="nx-input" id="mapCostSplit" min="5" max="95" value="58" /></div>';
 
     box.innerHTML = fieldsHtml + optsHtml +
-      `<div class="nx-field" style="justify-content:flex-end;"><button type="button" class="nx-btn nx-btn-gold" id="btnApplyCsvMap">${SVG_ICONS.check}<span>Cargar Registros en el Tablero (${fmtInt(rowCount)} filas)</span></button></div>`;
+      `<div class="nx-field" style="justify-content:flex-end;"><button type="button" class="nx-btn nx-btn-gold" id="btnApplyCsvMap">${SVG_ICONS.check}<span>${esc(t('imp.applyRows', 'Cargar Registros en el Tablero ({n} filas)', { n: fmtInt(rowCount) }))}</span></button></div>`;
+    syncSelectTitles();
   }
 
   async function handleFileUpload(file) {
@@ -713,6 +728,7 @@ function bootstrapNexus() {
     if (!res || res.cancelled || !res.result) return;
     const { headers, rowCount, fileName, suggested } = res.result;
     renderCsvMapperBox(headers, rowCount, fileName, suggested);
+    syncSelectTitles();
     if (/\.json$/i.test(file.name)) {
       showToast(t('toast.jsonRead', 'JSON leído ({n} registros). Confirma columnas.', { n: rowCount }));
     } else {
@@ -732,7 +748,9 @@ function bootstrapNexus() {
       mapRev: readVal('mapRev'),
       mapBgt: readVal('mapBgt'),
       mapCost: readVal('mapCost'),
-      mapQty: readVal('mapQty')
+      mapQty: readVal('mapQty'),
+      mapOpex: readVal('mapOpex'),
+      mapEbitda: readVal('mapEbitda')
     };
     const decimal = readVal('mapDecimal', 'auto');
     const splitPct = parseFloat(readVal('mapCostSplit', '58'));
@@ -767,6 +785,7 @@ function bootstrapNexus() {
     }
 
     populateFilterDropdowns(store.getState());
+    syncSelectTitles();
     renderFooter(store.getState());
     switchTab('view-bi');
     showToast(t('toast.csvLoaded', 'CSV cargado ({n} válidas)', { n: fmtInt(report?.validRows || col.length) }));

@@ -67,7 +67,7 @@ test('version constants and store subscriptions behave predictably', () => {
   assert.equal(DATA_SCHEMA_VERSION, 'wmt-param-v2');
   assert.equal(DEFAULT_SEED, 20261121);
   assert.equal(DEFAULT_MC_SEED, 987654);
-  assert.ok(NEXUS_VERSION.includes('phase-3'));
+  assert.ok(NEXUS_VERSION.includes('phase-4'));
 
   const store = createStore(createInitialState());
   const events = [];

@@ -1,0 +1,77 @@
+name: Nexus_Parametric_Data_Refresh
+
+on:
+  schedule:
+    - cron: '15 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Semilla determinista para regenerar los 3 datasets paramétricos'
+        required: false
+        default: '20261121'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nexus-data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh_datasets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'nexus/package-lock.json'
+
+      - name: Install dependencies
+        working-directory: nexus
+        run: npm ci
+
+      - name: Generate parametric JSON snapshots & manifest
+        working-directory: nexus
+        run: |
+          node tools/generate-data.mjs --seed "${{ inputs.seed || '20261121' }}" --date "$(date -u +'%Y-%m-%d')" --update-version
+
+      - name: Validate JSON schemas & run unit tests
+        working-directory: nexus
+        run: |
+          npm run data:validate
+          npm test
+
+      - name: Commit updated snapshots if changed
+        run: |
+          mkdir -p /tmp/nexus_data_artifacts
+          cp nexus/data/*.json /tmp/nexus_data_artifacts/
+          cp nexus/src/core/version.js /tmp/nexus_data_artifacts/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="${GITHUB_REF_NAME:-master}"
+          for attempt in 1 2 3; do
+            git fetch origin "$BRANCH"
+            git reset --hard "origin/$BRANCH"
+            cp /tmp/nexus_data_artifacts/*.json nexus/data/
+            cp /tmp/nexus_data_artifacts/version.js nexus/src/core/version.js
+            git add nexus/data/*.json nexus/src/core/version.js
+            if git diff --cached --quiet; then
+              echo "No dataset snapshot changes pending."
+              exit 0
+            fi
+            git commit -m "chore(nexus): refresh parametric JSON datasets ($(date -u +'%Y-%m-%d'))"
+            if git push origin "HEAD:$BRANCH"; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1

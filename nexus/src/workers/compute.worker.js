@@ -136,9 +136,10 @@ async function handleAsyncRequest(msg) {
     const isJson = /\.json$/i.test(file.name);
     if (isJson) {
       const txt = await file.text();
-      const arr = JSON.parse(txt);
+      const parsedJson = JSON.parse(txt);
+      const arr = Array.isArray(parsedJson) ? parsedJson : parsedJson?.rows;
       if (!Array.isArray(arr) || arr.length === 0 || typeof arr[0] !== 'object') {
-        throw new Error('El JSON debe ser un arreglo de objetos con encabezados.');
+        throw new Error('El JSON debe ser un arreglo de objetos o { rows: [...] } con encabezados.');
       }
       const headers = Object.keys(arr[0]);
       cachedImport = { headers, rows: arr, isArrayRows: false, fileName: file.name };
