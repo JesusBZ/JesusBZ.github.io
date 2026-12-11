@@ -1,4 +1,5 @@
-import { esc, fmtMoney, fmtNum, fmtPct } from '../../core/format.js';
+import { esc, fmtMoney, fmtPct } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 import { getPalette } from '../../charts/palette.js';
 import { buildForecastOption } from '../../charts/options/forecast.js';
 import { buildCorrOption } from '../../charts/options/corr.js';
@@ -12,7 +13,8 @@ function renderBacktestTable(backtest) {
   const tb = document.getElementById('tbBacktest');
   if (!tb) return;
   if (!backtest || backtest.unavailable || !backtest.models?.length) {
-    tb.innerHTML = `<tr><td colspan="4" style="color:var(--text-muted);">${esc(backtest?.reason || 'Backtest móvil no disponible para < 27 meses')}</td></tr>`;
+    const msg = t('an.btUnavailable', 'Backtest móvil no disponible para < 27 meses');
+    tb.innerHTML = `<tr><td colspan="4" style="color:var(--text-muted);">${esc(msg)}</td></tr>`;
     return;
   }
   tb.innerHTML = backtest.models.map((m, idx) => (
@@ -30,16 +32,18 @@ function renderAnomaliesTable(anomalyDetail) {
   if (!tb) return;
   const items = anomalyDetail?.items || [];
   if (!items.length) {
-    tb.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">Sin anomalías detectadas bajo Z-MAD, IQR ni GESD</td></tr>';
+    tb.innerHTML = `<tr><td colspan="6" style="color:var(--text-muted);">${esc(t('an.noAnomalies', 'Sin anomalías detectadas bajo Z-MAD, IQR ni GESD'))}</td></tr>`;
     return;
   }
+  const yesTxt = t('an.yes', 'Sí');
+  const noTxt = t('an.no', 'No');
   tb.innerHTML = items.map((it) => (
     '<tr>' +
     `<td>${esc(it.ym)}</td>` +
     `<td>${fmtMoney(it.resid, true)}</td>` +
     `<td class="${it.isZMad ? 'delta-neg' : 'delta-neu'}">${it.zMad.toFixed(2)}</td>` +
-    `<td>${it.isIqr ? 'Sí' : 'No'}</td>` +
-    `<td>${it.isEsd ? 'Sí' : 'No'}</td>` +
+    `<td>${esc(it.isIqr ? yesTxt : noTxt)}</td>` +
+    `<td>${esc(it.isEsd ? yesTxt : noTxt)}</td>` +
     `<td>${esc(it.driver?.text || '—')}</td>` +
     '</tr>'
   )).join('');
@@ -51,7 +55,7 @@ function renderOlsDiagnostics(olsRes, regModel) {
   const tbCoefs = document.getElementById('tbOlsCoefs');
 
   if (!olsRes || olsRes.insufficient) {
-    if (formulaEl) formulaEl.textContent = olsRes?.warnings?.[0] || 'Muestra insuficiente o colineal para regresión MCO.';
+    if (formulaEl) formulaEl.textContent = olsRes?.warnings?.[0] || t('an.olsUnavailable', 'Muestra insuficiente o colineal para regresión MCO.');
     if (warnEl) warnEl.innerHTML = '';
     if (tbCoefs) tbCoefs.innerHTML = '';
     return;
@@ -59,11 +63,16 @@ function renderOlsDiagnostics(olsRes, regModel) {
 
   if (formulaEl) {
     const p = olsRes.params;
+    const revWord = t('chart.regions.revLabel', 'Ingresos');
     const eqTxt = regModel === 'multi'
       ? `EBITDA = ${fmtMoney(p[0], true)} + ${p[1].toFixed(2)}·Q + ${fmtMoney(p[2], true)}·P + ${p[3].toFixed(3)}·Mkt`
-      : `EBITDA = ${fmtMoney(p[0], true)} + ${p[1].toFixed(3)} × Ingresos`;
-    formulaEl.textContent =
-      `${eqTxt}  |  R² aj.: ${(olsRes.r2Adj * 100).toFixed(1)}%  ·  DW: ${olsRes.durbinWatson.toFixed(2)}  ·  BP p: ${olsRes.breuschPagan.pValue.toFixed(3)}`;
+      : `EBITDA = ${fmtMoney(p[0], true)} + ${p[1].toFixed(3)} × ${revWord}`;
+    formulaEl.textContent = t('an.olsMeta', '{eq}  |  R² aj.: {r2}%  ·  DW: {dw}  ·  BP p: {bp}', {
+      eq: eqTxt,
+      r2: (olsRes.r2Adj * 100).toFixed(1),
+      dw: olsRes.durbinWatson.toFixed(2),
+      bp: olsRes.breuschPagan.pValue.toFixed(3)
+    });
   }
 
   if (warnEl) {
@@ -83,7 +92,7 @@ function renderOlsDiagnostics(olsRes, regModel) {
   }
 }
 
-export async function renderAnalyticsView(state, client, ensureECharts, registry, trackPending, resultsSink) {
+export async function renderAnalyticsView(state, client, registry, trackPending, resultsSink, { onForecastClick } = {}) {
   const labOpts = {
     ...state.lab,
     model: state.forecastModel || 'auto',
@@ -101,33 +110,60 @@ export async function renderAnalyticsView(state, client, ensureECharts, registry
     resultsSink.anomalies = data.anomalyDetail || null;
     resultsSink.ols = data.ols || null;
     if (data.insights) resultsSink.insights.analytics = data.insights;
+    if (!resultsSink.views) resultsSink.views = {};
+    resultsSink.views.analytics = {
+      data,
+      forecastRes: data.forecastRes || null,
+      backtest: data.backtest || null,
+      anomalyDetail: data.anomalyDetail || null,
+      ols: data.ols || null
+    };
   }
   renderInsightsDom('analytics', data.insights || []);
 
   if (data.insufficient) {
     const labStatsEl = document.getElementById('labModelStats');
-    if (labStatsEl) labStatsEl.textContent = `Serie insuficiente (${data.count || 0} meses): mínimo 4 meses requeridos.`;
+    if (labStatsEl) {
+      labStatsEl.textContent = t('an.insufficient', 'Serie insuficiente ({n} meses): mínimo 4 meses requeridos.', {
+        n: data.count || 0
+      });
+    }
     return;
   }
 
   const labStatsEl = document.getElementById('labModelStats');
   if (labStatsEl) {
-    labStatsEl.textContent =
-      `${data.modelLabel || data.model} (α=${data.alpha.toFixed(2)}, β=${data.beta.toFixed(2)}, γ=${(data.gamma || 0).toFixed(2)})  ·  AIC: ${data.aic.toFixed(1)}  ·  MAPE: ${(data.mape * 100).toFixed(2)}%  ·  sMAPE: ${(data.smape * 100).toFixed(2)}%  ·  Anomalías |Z|>${data.zThresh}: ${data.anomalies.length}`;
+    labStatsEl.textContent = t('an.fcStats', '{label} (α={a}, β={b}, γ={g}) · AIC: {aic} · MAPE: {mape}% · sMAPE: {smape}% · Anomalías |Z|>{z}: {n}', {
+      label: data.modelLabel || data.model,
+      a: data.alpha.toFixed(2),
+      b: data.beta.toFixed(2),
+      g: (data.gamma || 0).toFixed(2),
+      aic: data.aic.toFixed(1),
+      mape: (data.mape * 100).toFixed(2),
+      smape: (data.smape * 100).toFixed(2),
+      z: data.zThresh,
+      n: data.anomalies.length
+    });
   }
 
   renderOlsDiagnostics(data.ols, state.regModel);
   renderBacktestTable(data.backtest);
   renderAnomaliesTable(data.anomalyDetail);
 
-  const echartsLib = await trackPending(() => ensureECharts());
-  if (!echartsLib) return;
-
-  const pal = getPalette(state.theme);
-  registry.setOption('cLabForecast', echartsLib, buildForecastOption(data, pal));
-  registry.setOption('cLabDecomp', echartsLib, buildDecompOption(data.xHist, data.decompose, pal));
-  registry.setOption('cLabCorr', echartsLib, buildCorrOption(data.corrLabels, data.corrMatrix, pal, data.corrDetails));
-  registry.setOption('cLabReg', echartsLib, buildRegOption(data.regPoints, data.ols, pal, state.regModel));
-  registry.setOption('cLabResid', echartsLib, buildResidOption(data.ols, data.xHist, pal));
-  registry.setOption('cLabQq', echartsLib, buildQqOption(data.ols, pal));
+  const pal = getPalette(state.resolvedTheme || state.theme, state.palette);
+  registry.setOption(
+    'cLabForecast',
+    buildForecastOption(data, pal),
+    onForecastClick ? (params) => {
+      const idx = params?.dataIndex;
+      const ym = (typeof idx === 'number' && idx < data.xHist.length ? data.xHist[idx] : null)
+        || (data.xHist.includes(params?.name) ? params.name : null);
+      if (ym) onForecastClick(ym);
+    } : null
+  );
+  registry.setOption('cLabDecomp', buildDecompOption(data.xHist, data.decompose, pal));
+  registry.setOption('cLabCorr', buildCorrOption(data.corrLabels, data.corrMatrix, pal, data.corrDetails));
+  registry.setOption('cLabReg', buildRegOption(data.regPoints, data.ols, pal, state.regModel));
+  registry.setOption('cLabResid', buildResidOption(data.ols, data.xHist, pal));
+  registry.setOption('cLabQq', buildQqOption(data.ols, pal));
 }

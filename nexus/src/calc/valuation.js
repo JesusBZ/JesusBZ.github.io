@@ -1,3 +1,5 @@
+import { t } from '../core/i18n.js';
+
 export function computeDcf(baseAgg, nMonths, params = {}) {
   const waccPct = params.wacc ?? 7.5;
   const taxPct = params.tax ?? 24;
@@ -17,7 +19,7 @@ export function computeDcf(baseAgg, nMonths, params = {}) {
   if (!(wacc > 0) || gTerm >= wacc) {
     return {
       invalid: true,
-      warning: 'g∞ debe ser menor que WACC',
+      warning: t('val.gTermWarn', 'g∞ debe ser menor que WACC'),
       years: [],
       sumPvFcf: 0,
       tv: 0,

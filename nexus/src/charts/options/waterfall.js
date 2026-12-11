@@ -1,4 +1,5 @@
-import { fmtMoney } from '../../core/format.js';
+import { esc, fmtMoney } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 function buildWaterfallSeriesData(items, pal, totalColor) {
   let cum = 0;
@@ -8,14 +9,14 @@ function buildWaterfallSeriesData(items, pal, totalColor) {
   for (const it of items) {
     const v = it.value;
     let base = 0;
-    let h = Math.abs(v);
+    const h = Math.abs(v);
     let color = totalColor;
     let prefix = '';
 
     if (it.kind === 'absolute') {
       base = Math.min(0, v);
       cum = v;
-      color = it.kind === 'absolute' && totalColor === pal.sky ? pal.sky : pal.goldBright;
+      color = totalColor === pal.sky ? pal.sky : pal.goldBright;
     } else if (it.kind === 'total') {
       base = Math.min(0, v);
       cum = v;
@@ -63,7 +64,7 @@ export function makeWaterfallOption(items, pal, totalColor, maxYHint = null) {
         const bar = params.find((p) => p.seriesIndex === 1);
         if (!bar) return '';
         const lbl = bar.name.replace(/\n/g, ' ');
-        return `<strong>${lbl}</strong><br/>Monto: ${fmtMoney(bar.data.rawDisplay)}`;
+        return `<strong>${esc(lbl)}</strong><br/>${t('chart.wf.amountLabel', 'Monto')}: ${fmtMoney(bar.data.rawDisplay)}`;
       }
     },
     grid: { top: 40, right: 16, bottom: 52, left: 66 },
@@ -91,12 +92,13 @@ export function makeWaterfallOption(items, pal, totalColor, maxYHint = null) {
         stack: 'wf',
         stackStrategy: 'all',
         silent: true,
+        tooltip: { show: false },
         itemStyle: { color: 'transparent', borderColor: 'transparent' },
         emphasis: { disabled: true },
         data: bases
       },
       {
-        name: 'Importe',
+        name: t('chart.wf.amountSeries', 'Importe'),
         type: 'bar',
         stack: 'wf',
         stackStrategy: 'all',

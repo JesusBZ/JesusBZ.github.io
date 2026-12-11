@@ -1,5 +1,37 @@
 # Changelog — Nexus Quant FP&A Suite (`nexus/`)
 
+## [Fase 3] — 2026-12-11 (`feature/nexus-phase-3`)
+
+### Sistema de Diseño, Temas, Daltonismo e Internacionalización (ES / EN)
+- Refactorización de tokens de diseño en [`css/nexus-analytics-suite.css`](../css/nexus-analytics-suite.css) (`NEXUS_VERSION = "phase-3-v20261211c"`): tokens de espaciado, radios, elevación y tipografía (`>= 12 px`), objetivos táctiles `>= 28 px`, contorno `:focus-visible`, soporte `prefers-reduced-motion` y contraste WCAG 2.2 AA en paneles y badges tanto en modo oscuro como claro.
+- Ciclo de temas **Oscuro (`dark`) / Claro (`light`) / Auto (`auto`)** sincronizado con `matchMedia('(prefers-color-scheme: dark)')`, conmutador de paleta **Okabe-Ito** para daltonismo (`html[data-palette="cvd"]` + patrones `aria.decal` en ECharts) y preferencias persistentes (`nexus.prefs.v1`) configurables en `#dlgPrefs`.
+- Internacionalización cliente **ES / EN** (`nexus/src/core/i18n.js`, `i18n-en.js`) mediante `t()` y `data-i18n` / `data-i18n-attr`, junto con formateadores cacheados sobre `Intl.NumberFormat` (`es-MX` / `en-US`, conservando sufijo compacto `K` en mayúscula) en texto, cálculos, worker y los 19 gráficos.
+
+### Estado Compartible por URL, Vistas Guardadas e Indicadores de Pestaña
+- Serialización bidireccional del estado en hash URL (`nexus/src/core/urlState.js`) sin necesidad de backend y con precedencia estricta `defaults < prefs < hash < ?seed=` (sin incluir `seed` dentro del hash), botón `#btnShareLink` y CRUD local de hasta 12 **Vistas Guardadas** (`nexus.views.v1`).
+- Contadores dinámicos de filtros/ajustes activos por módulo en `.nx-tab-badge` (`nexus/src/core/activeSettings.js`), chips de filtro removibles con un clic y sincronización inmediata en cambios discretos (con debounce `150 ms` en sliders/búsqueda).
+
+### KPI Cards, Render Perezoso, Interactividad BI y Accesibilidad (WCAG 2.2 AA)
+- Enriquecimiento de las 6 tarjetas KPI globales (`nexus/src/calc/kpiCards.js`, `nexus/src/ui/sparkline.js`) con **sparklines SVG**, deltas frente al período previo y presupuesto, e indicador **semáforo** con icono + etiqueta localizada y umbrales editables.
+- Render perezoso de gráficos ECharts (`nexus/src/charts/registry.js`) mediante `IntersectionObserver` (`rootMargin: '200px'`) y método `flush()`, filtrado cruzado bidireccional desde burbujas/barras/pastel, `dataZoom` (slider + inside), selección `brush` en tendencia con resumen (`#trendBrushSummary`), marcadores de inicio fiscal (`FY2024`–`FY2026`) y atípicos Z-MAD.
+- **Drill-Through** virtualizado a registros subyacentes (`#drillDrawer` + exportación CSV), profundización jerárquica en la tabla dinámica con migas de navegación (`#pivotCrumbs`), tablas de datos alternativas por gráfico (`nexus/src/charts/a11yTable.js`, `nexus/src/ui/chartTools.js`) y descarga PNG `2×` por gráfico.
+- Pestañas ARIA (`tablist` / `tab` / `tabpanel` con navegación por flechas, `Home`/`End`), atajos de teclado (`Alt+1..5`, `Alt+R`, `Alt+T`, `Alt+L`, `Alt+S`, `?` en `#dlgShortcuts`, `Esc`), encabezados de tabla desplazables con foco de teclado (`tabindex="0"`), estados de carga (`aria-busy`), vacío (`#emptyState`) y error recuperable con reintento (`nexus/src/ui/states.js`).
+
+### Exportaciones Nativas y Diseño Móvil
+- Generador determinista **OOXML XLSX** (`nexus/src/export/xlsx.js`) en ZIP STORE con CRC32 propio y fecha DOS `1980-01-01` (cero dependencias externas), exportaciones **CSV / XLSX por vista** (`nexus/src/export/viewData.js`), importación/exportación de **escenarios en JSON** (`nexus/src/core/scenarioJson.js`) e impresión PDF paginada (`@media print` A4 horizontal con cambio automático a tema claro y encabezado `.nx-print-header`).
+- Layout móvil-primero sin desbordamiento horizontal a `390×844` mediante pistas `minmax(0, 1fr)`, `min-width: 0` y primera columna fija en tablas.
+
+### Verificación y Métricas Medidas (Fase 3)
+- **Pruebas unitarias (`npm test`):** `40 / 40` aprobadas (incluyendo `palette-wp1`, `i18n`, `wp3-state`, `kpi-cards-wp4`, `a11y-table` y `export-wp7`), con **98.30% de cobertura de líneas** en `nexus/src/{core,data,calc,import,export}` y `nexus/src/charts/a11yTable.js`.
+- **Pruebas E2E & `axe-core` (`npm run e2e`):** `5 / 5` especificaciones aprobadas (`a11y`, `perf`, `phase2`, `phase3`, `smoke`): `0` violaciones `serious`/`critical` en `axe-core` en los 5 módulos tanto en modo oscuro como claro, `19` `<canvas>` activos, `0` errores de consola/página, filtro `100,000` filas en **`p50 = 5.40 ms`**, **`p95 = 13.60 ms`** (`max = 17.30 ms`), `MC 2,000 = 9.10 ms`, `MC 10,000 = 28.0 ms` (`0` long tasks `> 50 ms`) y `0 px` de desbordamiento en `390×844`.
+- **Lighthouse móvil (`phase3`, v12.8.2):**
+  - Performance: **`97`** (`FCP 1.7 s`, `LCP 2.4 s`, `TBT 50 ms`, `CLS 0.024`, `SI 1.7 s`).
+  - Accessibility: **`100`** (sube desde `92`).
+  - Best Practices: **`100`** (sube desde `96`).
+  - SEO: **`100`**.
+
+---
+
 ## [Fase 2] — 2026-12-11 (`feature/nexus-phase-2`)
 
 ### Calendario Fiscal, PVM y Comparativas

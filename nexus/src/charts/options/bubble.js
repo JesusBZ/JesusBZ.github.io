@@ -1,4 +1,5 @@
-import { fmtMoney, shortUnitLabel } from '../../core/format.js';
+import { esc, fmtMoney, shortUnitLabel } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildBubbleOption(unitStats, totalAgg, selectedUnit, pal) {
   const avgMarginPct = +(totalAgg.ebitdaMargin * 100).toFixed(2);
@@ -45,13 +46,13 @@ export function buildBubbleOption(unitStats, totalAgg, selectedUnit, pal) {
       formatter(p) {
         const d = p.data;
         if (!d) return '';
-        return `<strong>${d.unitName}</strong><br/>Cumplimiento: ${d.value[0].toFixed(1)}%<br/>Margen EBITDA: ${d.value[1].toFixed(1)}%<br/>Ingresos: ${d.revFormatted}`;
+        return `<strong>${esc(d.unitName)}</strong><br/>${t('chart.bubble.att', 'Cumplimiento')}: ${d.value[0].toFixed(1)}%<br/>${t('ch.marginPct', 'Margen EBITDA (%)')}: ${d.value[1].toFixed(1)}%<br/>${t('chart.regions.revLabel', 'Ingresos')}: ${d.revFormatted}`;
       }
     },
     grid: { top: 24, right: 24, bottom: 44, left: 56 },
     xAxis: {
       type: 'value',
-      name: 'Cumplimiento Presupuestario (%)',
+      name: t('chart.bubble.xName', 'Cumplimiento Presupuestario (%)'),
       nameLocation: 'middle',
       nameGap: 26,
       min: xMin,
@@ -62,7 +63,7 @@ export function buildBubbleOption(unitStats, totalAgg, selectedUnit, pal) {
     },
     yAxis: {
       type: 'value',
-      name: 'Margen EBITDA (%)',
+      name: t('ch.marginPct', 'Margen EBITDA (%)'),
       min: yMin,
       max: yMax,
       splitLine: { lineStyle: { color: pal.grid } },
@@ -71,7 +72,7 @@ export function buildBubbleOption(unitStats, totalAgg, selectedUnit, pal) {
     },
     series: [
       {
-        name: 'Unidades',
+        name: t('chart.bubble.series', 'Unidades'),
         type: 'scatter',
         data,
         label: {

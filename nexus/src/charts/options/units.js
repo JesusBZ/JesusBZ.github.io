@@ -1,4 +1,5 @@
-import { fmtMoney, fmtPct, shortUnitLabel } from '../../core/format.js';
+import { esc, fmtMoney, fmtPct, shortUnitLabel } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildUnitsOption(byUnit, selectedUnit, pal) {
   const sorted = byUnit.slice().sort((a, b) => a.revReal - b.revReal);
@@ -19,7 +20,7 @@ export function buildUnitsOption(byUnit, selectedUnit, pal) {
     return {
       value: Math.round(u.revReal),
       unitName: u.key,
-      marginText: fmtPct(u.ebitdaMargin) + ' EBITDA',
+      marginText: `${fmtPct(u.ebitdaMargin)} EBITDA`,
       itemStyle: {
         color,
         borderColor: pal.goldBright,
@@ -44,9 +45,9 @@ export function buildUnitsOption(byUnit, selectedUnit, pal) {
       formatter(params) {
         if (!params || !params.length) return '';
         const unitName = params[0]?.data?.unitName || params[0].name;
-        const lines = [`<strong>${unitName}</strong>`];
+        const lines = [`<strong>${esc(unitName)}</strong>`];
         for (const p of params) {
-          lines.push(`${p.marker} ${p.seriesName}: ${fmtMoney(p.value)}`);
+          lines.push(`${p.marker} ${esc(p.seriesName)}: ${fmtMoney(p.value)}`);
         }
         return lines.join('<br/>');
       }
@@ -76,7 +77,7 @@ export function buildUnitsOption(byUnit, selectedUnit, pal) {
     },
     series: [
       {
-        name: 'Presupuesto',
+        name: t('chart.units.budget', 'Presupuesto'),
         type: 'bar',
         data: budgetData,
         barGap: '-100%',
@@ -85,7 +86,7 @@ export function buildUnitsOption(byUnit, selectedUnit, pal) {
         z: 1
       },
       {
-        name: 'Ejecución Real',
+        name: t('chart.units.real', 'Ejecución Real'),
         type: 'bar',
         data: realData,
         barMaxWidth: 18,

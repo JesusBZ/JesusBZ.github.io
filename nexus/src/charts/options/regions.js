@@ -1,4 +1,5 @@
-import { fmtMoney } from '../../core/format.js';
+import { esc, fmtMoney } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildRegionsOption(byReg, selectedRegion, pal) {
   const sorted = byReg.slice().sort((a, b) => b.revReal - a.revReal);
@@ -16,7 +17,7 @@ export function buildRegionsOption(byReg, selectedRegion, pal) {
       borderColor: pal.gold,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 12 },
       formatter(p) {
-        return `<strong>${p.name}</strong><br/>Ingresos: ${fmtMoney(p.value)} (${p.percent}%)`;
+        return `<strong>${esc(p.name)}</strong><br/>${t('chart.regions.revLabel', 'Ingresos')}: ${fmtMoney(p.value)} (${p.percent}%)`;
       }
     },
     legend: {
@@ -27,7 +28,7 @@ export function buildRegionsOption(byReg, selectedRegion, pal) {
     },
     title: {
       text: fmtMoney(totalRegRev, true),
-      subtext: 'Ingresos',
+      subtext: t('chart.regions.revLabel', 'Ingresos'),
       left: '27.5%',
       top: '42%',
       textAlign: 'center',
@@ -36,7 +37,7 @@ export function buildRegionsOption(byReg, selectedRegion, pal) {
     },
     series: [
       {
-        name: 'Distribución Regional',
+        name: t('chart.regions.series', 'Distribución Regional'),
         type: 'pie',
         radius: ['56%', '84%'],
         center: ['28%', '50%'],

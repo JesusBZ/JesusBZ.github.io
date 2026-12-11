@@ -1,4 +1,5 @@
 import { DUPONT_PARAMS } from '../data/datasets-meta.js';
+import { t } from '../core/i18n.js';
 
 export function computeDupont(baseAgg, nMonths, wc = {}) {
   const months = Math.max(1, Number(nMonths) || 12);
@@ -8,7 +9,7 @@ export function computeDupont(baseAgg, nMonths, wc = {}) {
   if (rev <= 0) {
     return {
       invalid: true,
-      warning: 'Ingresos anualizados no positivos; DuPont no disponible.'
+      warning: t('dup.revWarn', 'Ingresos anualizados no positivos; DuPont no disponible.')
     };
   }
 
@@ -31,7 +32,7 @@ export function computeDupont(baseAgg, nMonths, wc = {}) {
   if (equity <= 0 || assets <= 0) {
     return {
       invalid: true,
-      warning: 'Patrimonio o activos no positivos; ROE DuPont no definido.'
+      warning: t('dup.eqWarn', 'Patrimonio o activos no positivos; ROE DuPont no definido.')
     };
   }
 

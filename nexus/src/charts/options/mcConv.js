@@ -1,8 +1,9 @@
-import { fmtMoney } from '../../core/format.js';
+import { fmtInt, fmtMoney } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildMcConvOption(mc, pal) {
   const conv = mc?.convergence || [];
-  const xCats = conv.map((c) => c.n.toLocaleString('en-US'));
+  const xCats = conv.map((c) => fmtInt(c.n));
   const means = conv.map((c) => c.mean);
   const relErrs = conv.map((c) => +c.relHalfWidthPct.toFixed(3));
 
@@ -20,14 +21,14 @@ export function buildMcConvOption(mc, pal) {
         if (!params?.length) return '';
         const p0 = params[0];
         const p1 = params[1];
-        return `<strong>N = ${p0.axisValue}</strong><br/>Media EBITDA: ${fmtMoney(p0.value, true)}<br/>Semiancho IC 95%: ±${p1?.value ?? '—'}%`;
+        return `<strong>N = ${p0.axisValue}</strong><br/>${t('chart.mcConv.tipMean', 'Media EBITDA')}: ${fmtMoney(p0.value, true)}<br/>${t('chart.mcConv.tipHw', 'Semiancho IC 95%')}: ±${p1?.value ?? '—'}%`;
       }
     },
     legend: { top: 4, left: 8, textStyle: { color: pal.text, fontSize: 10.5 } },
     grid: { top: 38, right: 56, bottom: 40, left: 64 },
     xAxis: {
       type: 'category',
-      name: 'Iteraciones (N)',
+      name: t('ch.iters', 'Iteraciones (N)'),
       nameLocation: 'middle',
       nameGap: 24,
       data: xCats,
@@ -37,14 +38,14 @@ export function buildMcConvOption(mc, pal) {
     yAxis: [
       {
         type: 'value',
-        name: 'Media ($)',
+        name: t('chart.mcConv.yMean', 'Media ($)'),
         splitLine: { lineStyle: { color: pal.grid } },
         nameTextStyle: { color: pal.sub, fontSize: 10 },
         axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
       },
       {
         type: 'value',
-        name: 'IC ±%',
+        name: t('chart.mcConv.yCi', 'IC ±%'),
         min: 0,
         splitLine: { show: false },
         nameTextStyle: { color: pal.sub, fontSize: 10 },
@@ -52,15 +53,15 @@ export function buildMcConvOption(mc, pal) {
       }
     ],
     series: [
-      { name: 'Media Acumulada', type: 'line', yAxisIndex: 0, data: means, lineStyle: { color: pal.sky, width: 2.2 }, itemStyle: { color: pal.sky } },
+      { name: t('ch.cumMean', 'Media Acumulada'), type: 'line', yAxisIndex: 0, data: means, lineStyle: { color: pal.sky, width: 2.2 }, itemStyle: { color: pal.sky } },
       {
-        name: 'Semiancho IC 95% (%)',
+        name: t('ch.ciHalf', 'Semiancho IC 95% (%)'),
         type: 'line',
         yAxisIndex: 1,
         data: relErrs,
         lineStyle: { color: pal.goldBright, width: 2, type: 'dashed' },
         itemStyle: { color: pal.goldBright },
-        markLine: { silent: true, symbol: 'none', lineStyle: { color: pal.emerald, type: 'dotted' }, data: [{ yAxis: 0.5, name: 'Meta <0.5%' }] }
+        markLine: { silent: true, symbol: 'none', lineStyle: { color: pal.emerald, type: 'dotted' }, data: [{ yAxis: 0.5, name: t('chart.mcConv.goal', 'Meta <0.5%') }] }
       }
     ]
   };

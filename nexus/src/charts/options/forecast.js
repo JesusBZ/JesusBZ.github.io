@@ -1,7 +1,8 @@
 import { fmtNum } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildForecastOption(analytics, pal) {
-  const { xHist, yHist, fitted, xFut, yFutMid, yFutUp, yFutLo, anomalies, horizon, ci } = analytics;
+  const { xHist, yHist, fitted, xFut, yFutMid, yFutUp, yFutLo, anomalies, horizon, ci, modelLabel = 'HW' } = analytics;
   const futTailX = xFut.slice(1);
   const xAll = xHist.concat(futTailX);
   const nHist = xHist.length;
@@ -21,6 +22,12 @@ export function buildForecastOption(analytics, pal) {
     return a ? { value: a.y, zText: a.text } : null;
   });
 
+  const ciBandName = t('ch.ciBand', 'Banda IC {pct}%', { pct: Math.round(ci * 100) });
+  const obsName = t('ch.obs', 'Serie Observada');
+  const fitName = t('ch.fit', 'Ajuste Holt-Winters ({model})', { model: modelLabel });
+  const fcName = t('ch.fc', 'Pronóstico (+{h}m)', { h: horizon });
+  const anomName = t('ch.outliers', 'Anomalías Z-MAD');
+
   return {
     aria: { enabled: true },
     backgroundColor: pal.plot,
@@ -37,6 +44,7 @@ export function buildForecastOption(analytics, pal) {
     legend: {
       top: 4,
       left: 8,
+      data: [obsName, fitName, fcName, ciBandName, anomName],
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11 }
     },
     grid: { top: 44, right: 20, bottom: 52, left: 66 },
@@ -74,7 +82,7 @@ export function buildForecastOption(analytics, pal) {
         tooltip: { show: false }
       },
       {
-        name: `Banda IC ${Math.round(ci * 100)}%`,
+        name: ciBandName,
         type: 'line',
         stack: 'ci-band',
         stackStrategy: 'all',
@@ -85,7 +93,7 @@ export function buildForecastOption(analytics, pal) {
         itemStyle: { color: pal.goldBright }
       },
       {
-        name: 'Serie Observada',
+        name: obsName,
         type: 'line',
         data: obsSeries,
         symbol: 'circle',
@@ -94,7 +102,7 @@ export function buildForecastOption(analytics, pal) {
         itemStyle: { color: pal.sky }
       },
       {
-        name: 'Ajuste Holt-Winters',
+        name: fitName,
         type: 'line',
         data: fitSeries,
         showSymbol: false,
@@ -102,7 +110,7 @@ export function buildForecastOption(analytics, pal) {
         itemStyle: { color: pal.emerald }
       },
       {
-        name: `Pronóstico (+${horizon}m)`,
+        name: fcName,
         type: 'line',
         data: fcSeries,
         symbol: 'circle',
@@ -111,7 +119,7 @@ export function buildForecastOption(analytics, pal) {
         itemStyle: { color: pal.goldBright }
       },
       {
-        name: 'Anomalías Z-MAD',
+        name: anomName,
         type: 'scatter',
         data: anomSeries,
         symbol: 'diamond',

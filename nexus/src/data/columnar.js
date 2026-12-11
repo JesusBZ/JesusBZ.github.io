@@ -408,4 +408,43 @@ export function extractRow(table, i) {
   };
 }
 
+export function subsetIndicesByValues(table, indices, col, values) {
+  if (!table || !table.length || !table.codes?.[col] || !table.dicts?.[col]) {
+    return new Uint32Array(0);
+  }
+  const wanted = values instanceof Set
+    ? values
+    : new Set(Array.isArray(values) ? values : (values == null ? [] : [values]));
+  if (wanted.size === 0) return new Uint32Array(0);
+
+  const dict = table.dicts[col];
+  const allowedCodes = new Set();
+  for (let d = 0; d < dict.length; d += 1) {
+    if (wanted.has(dict[d])) allowedCodes.add(d);
+  }
+  if (allowedCodes.size === 0) return new Uint32Array(0);
+
+  const codes = table.codes[col];
+  const srcLen = indices ? indices.length : table.length;
+  const out = new Uint32Array(srcLen);
+  let count = 0;
+  if (indices) {
+    for (let k = 0; k < indices.length; k += 1) {
+      const idx = indices[k];
+      if (allowedCodes.has(codes[idx])) {
+        out[count] = idx;
+        count += 1;
+      }
+    }
+  } else {
+    for (let idx = 0; idx < table.length; idx += 1) {
+      if (allowedCodes.has(codes[idx])) {
+        out[count] = idx;
+        count += 1;
+      }
+    }
+  }
+  return out.slice(0, count);
+}
+
 export { NUM_COLS, CAT_COLS };

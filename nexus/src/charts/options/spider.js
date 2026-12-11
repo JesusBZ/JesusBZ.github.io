@@ -1,4 +1,5 @@
 import { fmtMoney } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildSpiderOption(spider, pal) {
   const xCats = (spider?.stepsPct || []).map((p) => `${p > 0 ? '+' : ''}${p}%`);
@@ -20,7 +21,7 @@ export function buildSpiderOption(spider, pal) {
     grid: { top: 38, right: 20, bottom: 42, left: 66 },
     xAxis: {
       type: 'category',
-      name: 'Choque sobre Palanca (%)',
+      name: t('ch.shockPct', 'Choque sobre Palanca (%)'),
       nameLocation: 'middle',
       nameGap: 25,
       data: xCats,
@@ -29,7 +30,7 @@ export function buildSpiderOption(spider, pal) {
     },
     yAxis: {
       type: 'value',
-      name: 'EBITDA ($)',
+      name: t('ch.ebitda', 'EBITDA ($)'),
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
       axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }

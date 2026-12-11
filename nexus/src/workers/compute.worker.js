@@ -1,3 +1,4 @@
+import { setLang } from '../core/i18n.js';
 import {
   aggregateColumnar,
   createEmptyColumnar,
@@ -24,6 +25,7 @@ let cachedImport = null;
 
 function handleRequest(msg) {
   const { reqId, type, payload } = msg;
+  setLang(payload?.lang || 'es');
   const calendar = payload?.calendar || 'fiscal';
   const filters = payload?.filters || {};
 
@@ -96,7 +98,11 @@ function handleRequest(msg) {
 
   if (type === 'RUN_PIVOT') {
     const indices = filterIndices(workerTable, filters, null, { calendar });
-    const pivot = computePivot(workerTable, indices, payload?.pivotOpts || {});
+    const rawOpts = payload?.pivotOpts || {};
+    const mappedGroup = calendar === 'calendar'
+      ? (rawOpts.groupBy === 'year' ? 'calYear' : (rawOpts.groupBy === 'quarter' ? 'calQuarter' : rawOpts.groupBy))
+      : rawOpts.groupBy;
+    const pivot = computePivot(workerTable, indices, { ...rawOpts, groupBy: mappedGroup });
     const base = aggregateColumnar(workerTable, indices);
     const wc = computeWorkingCapital(workerTable, indices);
     const dupont = computeDupont(base, Math.max(1, wc.nMonths), wc);

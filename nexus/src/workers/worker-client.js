@@ -1,3 +1,4 @@
+import { getLang, setLang } from '../core/i18n.js';
 import {
   aggregateColumnar,
   createEmptyColumnar,
@@ -28,6 +29,11 @@ export function createWorkerClient() {
 
   let inlineTable = createEmptyColumnar();
   let inlineImport = null;
+  const injectedFailures = new Set();
+
+  function injectFailure(channel) {
+    if (channel) injectedFailures.add(channel);
+  }
 
   function ensureWorker() {
     if (!useWorker) return null;
@@ -76,18 +82,23 @@ export function createWorkerClient() {
   }
 
   function callWorker(type, payload, channel = null, onProgress = null) {
+    if (channel && injectedFailures.has(channel)) {
+      injectedFailures.delete(channel);
+      return Promise.reject(new Error(`Fallo simulado en canal "${channel}"`));
+    }
+    const enrichedPayload = { ...payload, lang: payload?.lang || getLang() };
     const w = ensureWorker();
     const reqId = ++seq;
     if (channel) latestByChannel.set(channel, reqId);
 
     if (!w) {
-      return runInlineFallback(reqId, type, payload, channel, onProgress);
+      return runInlineFallback(reqId, type, enrichedPayload, channel, onProgress);
     }
 
     return new Promise((resolve, reject) => {
       pending.set(reqId, { resolve, reject, channel, onProgress });
       try {
-        w.postMessage({ reqId, type, payload });
+        w.postMessage({ reqId, type, payload: enrichedPayload });
       } catch (err) {
         pending.delete(reqId);
         reject(err);
@@ -100,6 +111,7 @@ export function createWorkerClient() {
     await Promise.resolve();
     if (isStale()) return { cancelled: true };
 
+    setLang(payload?.lang || 'es');
     const calendar = payload?.calendar || 'fiscal';
     const filters = payload?.filters || {};
 
@@ -166,7 +178,11 @@ export function createWorkerClient() {
     }
     if (type === 'RUN_PIVOT') {
       const indices = filterIndices(inlineTable, filters, null, { calendar });
-      const pivot = computePivot(inlineTable, indices, payload?.pivotOpts || {});
+      const rawOpts = payload?.pivotOpts || {};
+      const mappedGroup = calendar === 'calendar'
+        ? (rawOpts.groupBy === 'year' ? 'calYear' : (rawOpts.groupBy === 'quarter' ? 'calQuarter' : rawOpts.groupBy))
+        : rawOpts.groupBy;
+      const pivot = computePivot(inlineTable, indices, { ...rawOpts, groupBy: mappedGroup });
       const base = aggregateColumnar(inlineTable, indices);
       const wc = computeWorkingCapital(inlineTable, indices);
       const dupont = computeDupont(base, Math.max(1, wc.nMonths), wc);
@@ -231,6 +247,7 @@ export function createWorkerClient() {
     applyMapping(mapping, opts = {}) {
       return callWorker('APPLY_MAPPING', { mapping, opts }, 'import');
     },
+    injectFailure,
     dispose() {
       if (worker) {
         worker.terminate();

@@ -1,11 +1,12 @@
-import { fmtMoney } from '../../core/format.js';
+import { esc, fmtMoney } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildResidOption(ols, xLabels, pal) {
   if (!ols || ols.insufficient) {
     return {
       aria: { enabled: true },
       backgroundColor: pal.plot,
-      title: { text: 'Sin residuos disponibles', left: 'center', top: 'middle', textStyle: { color: pal.muted, fontSize: 12 } }
+      title: { text: t('ch.residNone', 'Sin residuos disponibles'), left: 'center', top: 'middle', textStyle: { color: pal.muted, fontSize: 12 } }
     };
   }
   const pts = ols.fitted.map((f, i) => ({
@@ -22,12 +23,12 @@ export function buildResidOption(ols, xLabels, pal) {
       backgroundColor: pal.card,
       borderColor: pal.gold,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 12 },
-      formatter: (p) => `<strong>${p.data.label}</strong><br/>Ajustado: ${fmtMoney(p.data.value[0], true)}<br/>Residuo: ${fmtMoney(p.data.value[1], true)}`
+      formatter: (p) => `<strong>${esc(p.data.label)}</strong><br/>${t('chart.resid.tipFitted', 'Ajustado')}: ${fmtMoney(p.data.value[0], true)}<br/>${t('chart.decomp.resAxis', 'Residuo')}: ${fmtMoney(p.data.value[1], true)}`
     },
     grid: { top: 28, right: 20, bottom: 44, left: 66 },
     xAxis: {
       type: 'value',
-      name: 'EBITDA Ajustado ($)',
+      name: t('ch.residFitted', 'EBITDA Ajustado ($)'),
       nameLocation: 'middle',
       nameGap: 26,
       splitLine: { lineStyle: { color: pal.grid } },
@@ -36,14 +37,14 @@ export function buildResidOption(ols, xLabels, pal) {
     },
     yAxis: {
       type: 'value',
-      name: 'Residuo ($)',
+      name: t('ch.residErr', 'Residuo ($)'),
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
       axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
     },
     series: [
       {
-        name: 'Residuos vs Ajustados',
+        name: t('chart.resid.series', 'Residuos vs Ajustados'),
         type: 'scatter',
         data: pts,
         symbolSize: 8,

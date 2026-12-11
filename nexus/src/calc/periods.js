@@ -50,7 +50,7 @@ function getWindowYms(refYm, calendar) {
   };
 }
 
-function budgetFcf(m) {
+export function budgetFcf(m) {
   return m.ebitdaBudget - (Math.max(0, m.ebitdaBudget * 0.24) + m.revBudget * 0.026);
 }
 

@@ -1,6 +1,7 @@
 import { chi2Cdf, fCdf, normInv, tCdf, tInv } from './distributions.js';
 import { invert, matMul, transpose } from './matrix.js';
 import { pearson } from './basic.js';
+import { t } from '../../core/i18n.js';
 
 function solveOlsRaw(y, X) {
   const n = y.length;
@@ -79,7 +80,7 @@ export function ols(y, Xcols = [], names = [], xLabels = [], options = {}) {
       singular: true,
       n,
       k,
-      warnings: [`Matriz de diseño singular o colineal (${err?.message || 'sin solución'}).`]
+      warnings: [t('ols.warnSing', 'Matriz de diseño singular o colineal ({msg}).', { msg: err?.message || 'sin solución' })]
     };
   }
   const { beta, invXtX, fitted, residuals, sse, sst } = rawSol;
@@ -202,19 +203,22 @@ export function ols(y, Xcols = [], names = [], xLabels = [], options = {}) {
   // Automatic diagnostic warnings
   const warnings = [];
   if (pCols > 0 && bpPval < 0.05) {
-    warnings.push(`Heterocedasticidad detectada (Breusch-Pagan LM=${bpLm.toFixed(2)}, p=${bpPval.toFixed(4)} < 0.05).`);
+    warnings.push(t('ols.warnHet', 'Heterocedasticidad detectada (Breusch-Pagan LM={lm}, p={p} < 0.05).', { lm: bpLm.toFixed(2), p: bpPval.toFixed(4) }));
   }
   if (durbinWatson < 1.5 || durbinWatson > 2.5) {
-    warnings.push(`Autocorrelación serial en residuos (Durbin-Watson=${durbinWatson.toFixed(2)}, fuera de 1.5–2.5).`);
+    warnings.push(t('ols.warnDw', 'Autocorrelación serial en residuos (Durbin-Watson={dw}, fuera de 1.5–2.5).', { dw: durbinWatson.toFixed(2) }));
   }
   if (influential.length > 0) {
-    warnings.push(`Observaciones influyentes (Cook > ${(cookThresh).toFixed(3)}): ${influential.map((o) => o.label).join(', ')}.`);
+    warnings.push(t('ols.warnCook', 'Observaciones influyentes (Cook > {thresh}): {labels}.', {
+      thresh: cookThresh.toFixed(3),
+      labels: influential.map((o) => o.label).join(', ')
+    }));
   }
   if (jbPval < 0.05) {
-    warnings.push(`Residuos no normales (Jarque-Bera JB=${jbStat.toFixed(2)}, p=${jbPval.toFixed(4)} < 0.05).`);
+    warnings.push(t('ols.warnJb', 'Residuos no normales (Jarque-Bera JB={jb}, p={p} < 0.05).', { jb: jbStat.toFixed(2), p: jbPval.toFixed(4) }));
   }
   if (options.isParametric !== false) {
-    warnings.push('Relación mecánica: en el generador el EBITDA y el marketing se derivan del ingreso; la correlación no implica causalidad.');
+    warnings.push(t('ols.warnMech', 'Relación mecánica: en el generador el EBITDA y el marketing se derivan del ingreso; la correlación no implica causalidad.'));
   }
 
   return {

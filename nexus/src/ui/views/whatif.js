@@ -1,4 +1,5 @@
-import { esc, fmtMoney, fmtPct } from '../../core/format.js';
+import { esc, fmtInt, fmtMoney, fmtPct } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 import { aggregateColumnar, groupByColumnar } from '../../data/columnar.js';
 import { evalScenario } from '../../calc/scenario.js';
 import { getPalette } from '../../charts/palette.js';
@@ -16,9 +17,10 @@ export function renderSavedScenariosDom() {
   if (!tb) return;
   const list = loadSavedScenarios();
   if (!list.length) {
-    tb.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);text-align:center;">Guarda escenarios para compararlos lado a lado (máx. 8).</td></tr>';
+    tb.innerHTML = `<tr><td colspan="6" style="color:var(--text-muted);text-align:center;">${esc(t('wi.scenEmpty', 'Guarda escenarios para compararlos lado a lado (máx. 8).'))}</td></tr>`;
     return;
   }
+  const delLabel = t('btn.delete', 'Eliminar');
   tb.innerHTML = list.map((s) => (
     '<tr>' +
     `<td>${esc(s.name)}</td>` +
@@ -26,7 +28,7 @@ export function renderSavedScenariosDom() {
     `<td>${fmtMoney(s.summary?.ev || 0, true)}</td>` +
     `<td>${fmtPct(s.summary?.probBeat || 0)}</td>` +
     `<td>${fmtMoney(s.summary?.var95 || 0, true)}</td>` +
-    `<td><button type="button" class="nx-btn nx-btn-sm" data-del-scenario="${esc(s.id)}">Eliminar</button></td>` +
+    `<td><button type="button" class="nx-btn nx-btn-sm" data-del-scenario="${esc(s.id)}">${esc(delLabel)}</button></td>` +
     '</tr>'
   )).join('');
 }
@@ -35,10 +37,11 @@ function renderDcfDom(dcf, sensitivity) {
   const beEl = document.getElementById('beSummary');
   if (beEl && sensitivity?.breakeven) {
     const be = sensitivity.breakeven;
+    const dolTxt = Number.isFinite(be.dol) ? `${be.dol.toFixed(2)}x` : 'N/A';
     beEl.innerHTML =
-      `<span>Equilibrio Ingresos: <strong>${fmtMoney(be.breakevenRev, true)}</strong></span>` +
-      `<span>Margen Seguridad: <strong>${fmtPct(be.safetyMarginPct)}</strong></span>` +
-      `<span>Apalancamiento Operativo (DOL): <strong>${Number.isFinite(be.dol) ? be.dol.toFixed(2) + 'x' : 'N/A'}</strong></span>`;
+      `<span>${esc(t('wi.beRev', 'Equilibrio Ingresos:'))} <strong>${fmtMoney(be.breakevenRev, true)}</strong></span>` +
+      `<span>${esc(t('wi.beSafety', 'Margen Seguridad:'))} <strong>${fmtPct(be.safetyMarginPct)}</strong></span>` +
+      `<span>${esc(t('wi.beDol', 'Apalancamiento Operativo (DOL):'))} <strong>${dolTxt}</strong></span>`;
   }
 
   const dcfEl = document.getElementById('dcfSummary');
@@ -51,14 +54,14 @@ function renderDcfDom(dcf, sensitivity) {
   }
   if (dcfEl) {
     dcfEl.innerHTML =
-      `<span>VP Flujos 5A: <strong>${fmtMoney(dcf.sumPvFcf, true)}</strong></span>` +
-      `<span>VP Valor Terminal: <strong>${fmtMoney(dcf.pvTv, true)} (${fmtPct(dcf.tvShare)})</strong></span>` +
-      `<span>Valor Empresa (EV): <strong>${fmtMoney(dcf.ev, true)}</strong></span>`;
+      `<span>${esc(t('wi.dcfPvFlows', 'VP Flujos 5A:'))} <strong>${fmtMoney(dcf.sumPvFcf, true)}</strong></span>` +
+      `<span>${esc(t('wi.dcfPvTv', 'VP Valor Terminal:'))} <strong>${fmtMoney(dcf.pvTv, true)} (${fmtPct(dcf.tvShare)})</strong></span>` +
+      `<span>${esc(t('wi.dcfEv', 'Valor Empresa (EV):'))} <strong>${fmtMoney(dcf.ev, true)}</strong></span>`;
   }
   if (tbDcf) {
     tbDcf.innerHTML = (dcf.years || []).map((y) => (
       '<tr>' +
-      `<td>Año ${y.year}</td>` +
+      `<td>${esc(t('wi.dcfYear', 'Año {y}', { y: y.year }))}</td>` +
       `<td>${fmtMoney(y.rev, true)}</td>` +
       `<td>${fmtMoney(y.ebitda, true)}</td>` +
       `<td>${fmtMoney(y.nopat, true)}</td>` +
@@ -80,7 +83,7 @@ export function renderWhatIfDeterministicSync(table, indices, state) {
   setKpi(
     'simKpiRev',
     fmtMoney(sim.rev, true),
-    `<span class="${sim.rev >= base.revReal ? 'delta-pos' : 'delta-neg'}">Base: ${fmtMoney(base.revReal, true)}</span>`
+    `<span class="${sim.rev >= base.revReal ? 'delta-pos' : 'delta-neg'}">${esc(t('wi.baseAnnual', 'Base: {val} ({n}M)', { val: fmtMoney(base.revReal, true), n: nMonths }))}</span>`
   );
   setKpi(
     'simKpiEbitda',
@@ -90,25 +93,28 @@ export function renderWhatIfDeterministicSync(table, indices, state) {
   setKpi(
     'simKpiNpv',
     fmtMoney(sim.npv5y, true),
-    `<span class="delta-neu">WACC ${w.wacc.toFixed(1)}% &middot; Base Anual (${nMonths}M)</span>`
+    `<span class="delta-neu">WACC ${w.wacc.toFixed(1)}% &middot; ${esc(t('wi.annualBadge', 'Base Anual ({n}M)', { n: nMonths }))}</span>`
   );
 }
 
-export async function renderWhatIfAsync(state, client, ensureECharts, registry, trackPending, metricsHook, resultsSink) {
+export async function renderWhatIfAsync(state, client, registry, trackPending, metricsHook, resultsSink) {
   const progEl = document.getElementById('mcProgress');
   const statusEl = document.getElementById('mcStatus');
   const convEl = document.getElementById('mcConvStatus');
   const badgeEl = document.getElementById('mcBadge');
   const iterLabel = Number(state.mcIterations || 2000);
 
-  if (badgeEl) badgeEl.textContent = `${iterLabel.toLocaleString('en-US')} Iteraciones`;
+  if (badgeEl) badgeEl.textContent = t('wi.mcIterBadge', '{n} Iteraciones', { n: fmtInt(iterLabel) });
   if (metricsHook) metricsHook.mcProgressEvents = 0;
   if (progEl) {
     progEl.value = 0;
     progEl.style.display = 'block';
   }
   if (statusEl) {
-    statusEl.textContent = `Ejecutando ${iterLabel.toLocaleString('en-US')} iteraciones · semilla ${state.mcSeed}...`;
+    statusEl.textContent = t('wi.mcRunning', 'Ejecutando {n} iteraciones · semilla {seed}...', {
+      n: fmtInt(iterLabel),
+      seed: state.mcSeed
+    });
   }
 
   const res = await trackPending(() =>
@@ -123,7 +129,11 @@ export async function renderWhatIfAsync(state, client, ensureECharts, registry, 
           progEl.value = Math.min(100, Math.round((msg.done / msg.total) * 100));
         }
         if (statusEl) {
-          statusEl.textContent = `${msg.done.toLocaleString('en-US')} / ${msg.total.toLocaleString('en-US')} iteraciones · semilla ${state.mcSeed}`;
+          statusEl.textContent = t('wi.mcProg', '{done} / {total} iteraciones · semilla {seed}', {
+            done: fmtInt(msg.done),
+            total: fmtInt(msg.total),
+            seed: state.mcSeed
+          });
         }
       },
       {
@@ -142,20 +152,31 @@ export async function renderWhatIfAsync(state, client, ensureECharts, registry, 
   if (metricsHook) metricsHook.lastMcMs = mc.elapsedMs;
   if (progEl) progEl.value = 100;
   if (statusEl) {
-    statusEl.textContent = `${mc.nSim.toLocaleString('en-US')} iteraciones · ${mc.sampling.toUpperCase()} · ${mc.dist} · ${mc.corr} · ${mc.elapsedMs.toFixed(1)} ms`;
+    statusEl.textContent = t('wi.mcDone', '{n} iteraciones · {smp} · {dist} · {corr} · {ms} ms', {
+      n: fmtInt(mc.nSim),
+      smp: mc.sampling.toUpperCase(),
+      dist: mc.dist,
+      corr: mc.corr,
+      ms: mc.elapsedMs.toFixed(1)
+    });
   }
   if (convEl) {
+    const hw = mc.relHalfWidthPct.toFixed(2);
     convEl.textContent = mc.converged
-      ? `Convergido (±${mc.relHalfWidthPct.toFixed(2)}% < 0.5%)`
-      : `No convergido (<0,5%) — aumente iteraciones (±${mc.relHalfWidthPct.toFixed(2)}%)`;
+      ? t('wi.convOk', 'Convergido (±{hw}% < 0.5%)', { hw })
+      : t('wi.convNo', 'No convergido (<0.5%) — aumente iteraciones (±{hw}%)', { hw });
     convEl.className = mc.converged ? 'delta-pos' : 'delta-neg';
   }
 
-  setKpi('simKpiVar', fmtMoney(mc.var95, true), `<span class="delta-neg">P5: ${fmtMoney(mc.p05, true)} · CVaR: ${fmtMoney(mc.cvar95, true)}</span>`);
+  setKpi(
+    'simKpiVar',
+    fmtMoney(mc.var95, true),
+    `<span class="delta-neg">P5: ${fmtMoney(mc.p05, true)} · CVaR: ${fmtMoney(mc.cvar95, true)}</span>`
+  );
   setKpi(
     'simKpiProb',
     fmtPct(mc.probBeat),
-    `<span class="${mc.probBeat >= 0.5 ? 'delta-pos' : 'delta-neg'}">vs Ppto (${fmtMoney(base.ebitdaBudget, true)})</span>`
+    `<span class="${mc.probBeat >= 0.5 ? 'delta-pos' : 'delta-neg'}">${esc(t('kpi.vsPpto', 'vs Ppto: {val}', { val: fmtMoney(base.ebitdaBudget, true) }))}</span>`
   );
 
   renderDcfDom(dcf, sensitivity);
@@ -174,16 +195,23 @@ export async function renderWhatIfAsync(state, client, ensureECharts, registry, 
       var95: mc.var95
     };
     if (insights) resultsSink.insights.whatif = insights;
+    if (!resultsSink.views) resultsSink.views = {};
+    resultsSink.views.whatif = {
+      base,
+      sim,
+      tornado,
+      mc,
+      sensitivity,
+      dcf,
+      savedScenarios: loadSavedScenarios()
+    };
   }
 
-  const echartsLib = await trackPending(() => ensureECharts());
-  if (!echartsLib) return;
-
-  const pal = getPalette(state.theme);
-  registry.setOption('cSimTornado', echartsLib, buildTornadoOption(tornado, pal));
-  registry.setOption('cSimMonteCarlo', echartsLib, buildMcHistOption(mc, pal));
-  registry.setOption('cSimCdf', echartsLib, buildMcCdfOption(mc, base.ebitdaBudget, pal));
-  registry.setOption('cSimConv', echartsLib, buildMcConvOption(mc, pal));
-  registry.setOption('cSimSpider', echartsLib, buildSpiderOption(sensitivity?.spider, pal));
-  registry.setOption('cSimHeat', echartsLib, buildHeatOption(sensitivity?.heatmap, pal));
+  const pal = getPalette(state.resolvedTheme || state.theme, state.palette);
+  registry.setOption('cSimTornado', buildTornadoOption(tornado, pal));
+  registry.setOption('cSimMonteCarlo', buildMcHistOption(mc, pal));
+  registry.setOption('cSimCdf', buildMcCdfOption(mc, base.ebitdaBudget, pal));
+  registry.setOption('cSimConv', buildMcConvOption(mc, pal));
+  registry.setOption('cSimSpider', buildSpiderOption(sensitivity?.spider, pal));
+  registry.setOption('cSimHeat', buildHeatOption(sensitivity?.heatmap, pal));
 }

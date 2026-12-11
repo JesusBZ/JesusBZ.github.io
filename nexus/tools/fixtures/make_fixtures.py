@@ -1021,7 +1021,7 @@ def main():
             if ab >= 1e6:
                 return f"{sign}${ab / 1e6:.2f}M"
             if ab >= 1e3:
-                return f"{sign}${ab / 1e3:.1f}k"
+                return f"{sign}${ab / 1e3:.1f}K"
         return f"{sign}${int(math.floor(ab + 0.5)):,}"
 
     def fmt_pct_py(v, plus=False):

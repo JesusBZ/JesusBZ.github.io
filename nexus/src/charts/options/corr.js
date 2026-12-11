@@ -1,3 +1,6 @@
+import { esc } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
+
 export function buildCorrOption(corrLabels, corrMatrix, pal, corrDetails = null) {
   const data = [];
   const n = corrLabels.length;
@@ -31,7 +34,7 @@ export function buildCorrOption(corrLabels, corrMatrix, pal, corrDetails = null)
       formatter(p) {
         const [c, r, v] = p.data.value;
         const pTxt = p.data.pVal != null ? ` · p = ${p.data.pVal.toFixed(4)} ${p.data.stars}` : '';
-        return `<strong>${corrLabels[r]} × ${corrLabels[c]}</strong><br/>Pearson r = ${v.toFixed(3)}${pTxt}`;
+        return `<strong>${esc(corrLabels[r])} × ${esc(corrLabels[c])}</strong><br/>Pearson r = ${v.toFixed(3)}${pTxt}`;
       }
     },
     grid: { top: 18, right: 64, bottom: 56, left: 92 },
@@ -62,7 +65,7 @@ export function buildCorrOption(corrLabels, corrMatrix, pal, corrDetails = null)
     },
     series: [
       {
-        name: 'Correlación Pearson',
+        name: t('ch.corrName', 'Correlación Pearson'),
         type: 'heatmap',
         data,
         label: {

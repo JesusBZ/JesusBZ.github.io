@@ -56,7 +56,7 @@ test('smoke test: 19 ECharts canvases, zero console errors, transparency/footer,
   const defaultRev = await page.locator('#kpiRevVal').innerText();
   const defaultExactRev = await page.locator('#tfBiUnits td').nth(3).innerText();
 
-  // Visit every tab and check all 11 canvases have width > 0
+  // Visit every tab and check all 19 lazy canvases have width > 0
   const seenTabs = new Set();
   for (const item of CHART_IDS) {
     if (!seenTabs.has(item.tab)) {
@@ -65,15 +65,14 @@ test('smoke test: 19 ECharts canvases, zero console errors, transparency/footer,
       await page.waitForSelector(`#${item.tab}.active`);
       await page.evaluate(() => window.__NEXUS__.whenIdle());
     }
-    const canvasDims = await page.evaluate((id) => {
+    await page.locator(`#${item.id}`).scrollIntoViewIfNeeded();
+    await page.evaluate((id) => window.__NEXUS__.registry.flush([id]), item.id);
+    await expect.poll(async () => page.evaluate((id) => {
       const c = document.querySelector(`#${id} canvas`);
       if (!c) return null;
       const r = c.getBoundingClientRect();
-      return { w: r.width, h: r.height };
-    }, item.id);
-    expect(canvasDims, `Missing canvas for ${item.id}`).not.toBeNull();
-    expect(canvasDims.w, `Zero width canvas for ${item.id}`).toBeGreaterThan(0);
-    expect(canvasDims.h, `Zero height canvas for ${item.id}`).toBeGreaterThan(0);
+      return r.width > 0 && r.height > 0 ? { w: r.width, h: r.height } : null;
+    }, item.id), { message: `Canvas ready for ${item.id}` }).not.toBeNull();
   }
 
   // After user clicked tabs, deferred GA4 loaded via stub

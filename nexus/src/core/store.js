@@ -3,6 +3,10 @@ import { DEFAULT_BOOT_SEED, DEFAULT_MC_SEED, DEFAULT_SEED } from './version.js';
 export function createInitialState(overrides = {}) {
   return {
     theme: 'dark',
+    themePref: 'dark',
+    palette: 'brand',
+    lang: 'es',
+    thresholds: { green: 0, amber: -3 },
     activeTab: 'view-bi',
     datasetKey: 'WALMART_WMT',
     seed: DEFAULT_SEED,
@@ -55,6 +59,7 @@ export function createInitialState(overrides = {}) {
       groupBy: 'unit',
       search: ''
     },
+    pivotCrumbs: [],
     ...overrides
   };
 }

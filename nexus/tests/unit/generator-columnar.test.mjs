@@ -16,6 +16,7 @@ import {
   groupByColumnar,
   hydrateColumnar,
   serializeColumnar,
+  subsetIndicesByValues,
   toColumnar
 } from '../../src/data/columnar.js';
 
@@ -127,4 +128,16 @@ test('columnar storage supports empty tables, serialize/hydrate, extractRow, dis
   // GroupBy on subset indices and invalid key
   assert.equal(groupByColumnar(rehydrated, idxFy25, 'quarter').length, 4);
   assert.deepEqual(groupByColumnar(rehydrated, idxFy25, 'invalidCol'), []);
+
+  // subsetIndicesByValues matches filterIndices(unit) and handles null/unknown/empty cases
+  const units = getDistinctValues(rehydrated, 'unit');
+  const firstUnit = units[0];
+  const byFilter = filterIndices(rehydrated, { year: 'ALL', quarter: 'ALL', region: 'ALL', segment: 'ALL', unit: firstUnit });
+  const bySubset = subsetIndicesByValues(rehydrated, null, 'unit', [firstUnit]);
+  assert.equal(bySubset.length, byFilter.length);
+  const twoUnits = subsetIndicesByValues(rehydrated, idxFy25, 'unit', units.slice(0, 2));
+  assert.equal(twoUnits.length, Math.round((idxFy25.length / units.length) * 2));
+  assert.equal(subsetIndicesByValues(rehydrated, null, 'unknownCol', [firstUnit]).length, 0);
+  assert.equal(subsetIndicesByValues(rehydrated, null, 'unit', []).length, 0);
+  assert.equal(subsetIndicesByValues(empty, null, 'unit', [firstUnit]).length, 0);
 });

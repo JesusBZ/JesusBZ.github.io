@@ -1,4 +1,5 @@
-import { fmtMoney } from '../../core/format.js';
+import { fmtInt, fmtMoney } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 function nearestBinIndex(bins, target) {
   if (!bins.length) return 0;
@@ -43,13 +44,13 @@ export function buildMcHistOption(mc, pal) {
         const p = params?.[0];
         if (!p) return '';
         const d = p.data;
-        return `Rango EBITDA: ${fmtMoney(d.x0, true)} – ${fmtMoney(d.x1, true)}<br/>Frecuencia: ${d.value} / ${nSim.toLocaleString('en-US')}`;
+        return `${t('chart.mc.range', 'Rango EBITDA')}: ${fmtMoney(d.x0, true)} – ${fmtMoney(d.x1, true)}<br/>${t('ch.freq', 'Frecuencia')}: ${d.value} / ${fmtInt(nSim)}`;
       }
     },
     grid: { top: 44, right: 20, bottom: 42, left: 54 },
     xAxis: {
       type: 'category',
-      name: 'EBITDA Simulado ($)',
+      name: t('ch.simEbitda', 'EBITDA Simulado ($)'),
       nameLocation: 'middle',
       nameGap: 25,
       data: cats,
@@ -59,14 +60,14 @@ export function buildMcHistOption(mc, pal) {
     },
     yAxis: {
       type: 'value',
-      name: 'Frecuencia',
+      name: t('ch.freq', 'Frecuencia'),
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontSans },
       axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono }
     },
     series: [
       {
-        name: `${nSim.toLocaleString('en-US')} Trayectorias EBITDA`,
+        name: t('ch.histSeries', '{n} Trayectorias EBITDA', { n: fmtInt(nSim) }),
         type: 'bar',
         data: counts,
         barCategoryGap: '6%',

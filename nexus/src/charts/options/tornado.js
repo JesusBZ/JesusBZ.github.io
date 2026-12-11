@@ -1,4 +1,5 @@
 import { fmtMoney } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 
 export function buildTornadoOption(levers, pal) {
   const labels = levers.map((l) => l.label);
@@ -40,7 +41,7 @@ export function buildTornadoOption(levers, pal) {
     },
     series: [
       {
-        name: 'Escenario Adverso',
+        name: t('chart.tornado.adverse', 'Escenario Adverso'),
         type: 'bar',
         stack: 'tornado',
         data: levers.map((l) => Math.round(l.lo)),
@@ -48,7 +49,7 @@ export function buildTornadoOption(levers, pal) {
         itemStyle: { color: pal.rose, borderRadius: [3, 0, 0, 3] }
       },
       {
-        name: 'Escenario Favorable',
+        name: t('chart.tornado.favorable', 'Escenario Favorable'),
         type: 'bar',
         stack: 'tornado',
         data: levers.map((l) => Math.round(l.hi)),

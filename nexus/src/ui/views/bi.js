@@ -1,4 +1,5 @@
 import { esc, fmtMoney, fmtNum, fmtPct } from '../../core/format.js';
+import { t } from '../../core/i18n.js';
 import { aggregateColumnar, filterIndices, groupByColumnar } from '../../data/columnar.js';
 import { computeUnitTableSummary } from '../../calc/kpis.js';
 import { insightsBi } from '../../calc/insights.js';
@@ -66,7 +67,7 @@ export function renderBiTableDom(tableSummary, selectedUnit) {
 
   const { totalAgg, tGap, totalDQ, totalDP } = tableSummary;
   tfoot.innerHTML = '<tr>' +
-    '<td>TOTAL CONSOLIDADO</td>' +
+    `<td>${esc(t('bi.totalRow', 'TOTAL CONSOLIDADO'))}</td>` +
     `<td>${fmtNum(totalAgg.qty)}</td>` +
     `<td>$${totalAgg.avgPrice.toFixed(2)}</td>` +
     `<td>${fmtMoney(totalAgg.revReal)}</td>` +
@@ -87,15 +88,25 @@ export function renderComparativesDom(compData) {
   const badge = document.getElementById('compRefBadge');
   if (!tb) return;
   if (badge) {
+    const calTxt = compData?.calendar === 'calendar'
+      ? t('bi.calShort', 'Calendario')
+      : t('bi.fiscalShort', 'Fiscal Feb–Ene');
     badge.textContent = compData?.refYm
-      ? `Corte ${compData.refYm} (${compData.calendar === 'calendar' ? 'Calendario' : 'Fiscal Feb–Ene'})`
-      : 'Sin datos';
+      ? t('bi.compBadge', 'Corte {ym} ({cal})', { ym: compData.refYm, cal: calTxt })
+      : t('bi.compBadgeEmpty', 'Sin datos');
   }
   const rows = compData?.rows || [];
   if (!rows.length) {
-    tb.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);">Sin períodos para comparativas</td></tr>';
+    tb.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--text-muted);">${esc(t('bi.compEmpty', 'Sin períodos para comparativas'))}</td></tr>`;
     return;
   }
+
+  const rowLblMap = {
+    'Ingresos Netos ($)': t('bi.compRowRev', 'Ingresos Netos ($)'),
+    'EBITDA Operativo ($)': t('bi.compRowEbitda', 'EBITDA Operativo ($)'),
+    'Flujo de Caja Libre ($)': t('bi.compRowFcf', 'Flujo de Caja Libre ($)'),
+    'Volumen Físico (Q)': t('bi.compRowQty', 'Volumen Físico (Q)')
+  };
 
   const fmtVal = (v, isQty) => (v == null ? '—' : (isQty ? fmtNum(v) : fmtMoney(v, true)));
   const fmtDeltaCell = (pct) => {
@@ -106,7 +117,7 @@ export function renderComparativesDom(compData) {
 
   tb.innerHTML = rows.map((r) => (
     '<tr>' +
-    `<td>${esc(r.label)}</td>` +
+    `<td>${esc(rowLblMap[r.label] || r.label)}</td>` +
     `<td>${fmtVal(r.mes, r.isQty)}</td>` +
     fmtDeltaCell(r.momPct) +
     fmtDeltaCell(r.yoyPct) +
@@ -120,49 +131,89 @@ export function renderComparativesDom(compData) {
   )).join('');
 }
 
-export function renderBiCharts(biData, state, echartsLib, registry, onUnitSelect, onRegionSelect, opts = {}) {
-  const pal = getPalette(state.theme);
-  const steps = [
-    () => registry.setOption('cBiTrend', echartsLib, buildTrendOption(biData.byMo, pal)),
-    () => registry.setOption(
-      'cBiUnits',
-      echartsLib,
-      buildUnitsOption(biData.unitStats, state.filters.unit, pal),
-      (params) => {
-        const clicked = params?.data?.unitName;
-        if (clicked) {
-          const nextUnit = onUnitSelect(clicked);
-          showToast(nextUnit === 'ALL' ? 'Filtro por unidad restablecido' : ('Unidad seleccionada: ' + clicked));
-        }
-      }
-    ),
-    () => registry.setOption(
-      'cBiRegions',
-      echartsLib,
-      buildRegionsOption(biData.byReg, state.filters.region, pal),
-      (params) => {
-        const clicked = params?.name;
-        if (clicked) {
-          const nextReg = onRegionSelect(clicked);
-          showToast(nextReg === 'ALL' ? 'Filtro regional restablecido' : ('Región seleccionada: ' + clicked));
-        }
-      }
-    ),
-    () => registry.setOption('cBiBubble', echartsLib, buildBubbleOption(biData.unitStats, biData.totalUnitsAgg, state.filters.unit, pal))
-  ];
+export function renderBiCharts(biData, state, registry, { onUnitSelect, onRegionSelect, onTrendClick, onTrendBrush, zSeries } = {}) {
+  const pal = getPalette(state.resolvedTheme || state.theme, state.palette);
+  const zThresh = state.lab?.zThresh || 2.1;
 
-  if (!opts.chunked) {
-    for (let i = 0; i < steps.length; i += 1) steps[i]();
-    return null;
-  }
-  return (async () => {
-    for (let i = 0; i < steps.length; i += 1) {
-      steps[i]();
-      if (i + 1 < steps.length) {
-        await new Promise((r) => setTimeout(r, 0));
+  const handleUnitPick = (clicked) => {
+    if (!clicked || !onUnitSelect) return;
+    const nextUnit = onUnitSelect(clicked);
+    showToast(
+      nextUnit === 'ALL'
+        ? t('toast.unitReset', 'Filtro por unidad restablecido')
+        : t('toast.unitSel', 'Unidad seleccionada: {name}', { name: clicked })
+    );
+  };
+
+  registry.setOption(
+    'cBiTrend',
+    buildTrendOption(biData.byMo, pal, { calendar: state.calendar, zSeries, zThresh }),
+    {
+      click(params) {
+        const idx = params?.dataIndex;
+        const ym = (typeof idx === 'number' && biData.byMo[idx]?.key) || params?.name;
+        if (ym && typeof onTrendClick === 'function') onTrendClick(ym);
+      },
+      brushSelected(params) {
+        const sumEl = document.getElementById('trendBrushSummary');
+        const areas = params?.batch?.[0]?.areas;
+        if (!areas || !areas.length || !Array.isArray(areas[0]?.coordRange)) {
+          if (sumEl) sumEl.textContent = '';
+          if (typeof onTrendBrush === 'function') onTrendBrush([]);
+          return;
+        }
+        const [rawA, rawB] = areas[0].coordRange;
+        const lo = Math.max(0, Math.min(Math.round(rawA), Math.round(rawB)));
+        const hi = Math.min(biData.byMo.length - 1, Math.max(Math.round(rawA), Math.round(rawB)));
+        const slice = biData.byMo.slice(lo, hi + 1);
+        if (!slice.length) {
+          if (sumEl) sumEl.textContent = '';
+          if (typeof onTrendBrush === 'function') onTrendBrush([]);
+          return;
+        }
+        const sumRev = slice.reduce((acc, m) => acc + m.revReal, 0);
+        const sumEb = slice.reduce((acc, m) => acc + m.ebitdaReal, 0);
+        if (sumEl) {
+          sumEl.textContent = t('bi.brushInfo', 'Selección {from} → {to} ({n} mes.): Ing {rev} · EBITDA {eb}', {
+            from: slice[0].key,
+            to: slice[slice.length - 1].key,
+            n: slice.length,
+            rev: fmtMoney(sumRev, true),
+            eb: fmtMoney(sumEb, true)
+          });
+        }
+        if (typeof onTrendBrush === 'function') onTrendBrush(slice.map((m) => m.key));
       }
     }
-  })();
+  );
+
+  registry.setOption(
+    'cBiUnits',
+    buildUnitsOption(biData.unitStats, state.filters.unit, pal),
+    (params) => handleUnitPick(params?.data?.unitName)
+  );
+
+  registry.setOption(
+    'cBiRegions',
+    buildRegionsOption(biData.byReg, state.filters.region, pal),
+    (params) => {
+      const clicked = params?.name;
+      if (clicked && onRegionSelect) {
+        const nextReg = onRegionSelect(clicked);
+        showToast(
+          nextReg === 'ALL'
+            ? t('toast.regReset', 'Filtro regional restablecido')
+            : t('toast.regSel', 'Región seleccionada: {name}', { name: clicked })
+        );
+      }
+    }
+  );
+
+  registry.setOption(
+    'cBiBubble',
+    buildBubbleOption(biData.unitStats, biData.totalUnitsAgg, state.filters.unit, pal),
+    (params) => handleUnitPick(params?.data?.unitName)
+  );
 }
 
 export async function renderBiAsync(state, kpiRes, client, trackPending, resultsSink) {
@@ -178,5 +229,9 @@ export async function renderBiAsync(state, kpiRes, client, trackPending, results
   if (resultsSink) {
     resultsSink.comparatives = comp;
     resultsSink.insights.bi = ins;
+    if (!resultsSink.views) resultsSink.views = {};
+    if (resultsSink.views.bi) {
+      resultsSink.views.bi.comparatives = comp;
+    }
   }
 }
