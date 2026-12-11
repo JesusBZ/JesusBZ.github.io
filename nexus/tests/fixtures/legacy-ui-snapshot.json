@@ -1,0 +1,975 @@
+{
+  "capturedAt": "2026-12-11T17:00:06.693Z",
+  "url": "http://127.0.0.1:4173/FinancialDashboard.htm",
+  "scenarios": {
+    "default": {
+      "kpis": {
+        "kpiRevVal": "$2.72B",
+        "kpiRevValSub": "-$112.85M vs PptoPpto: $2.84B",
+        "kpiEbitdaVal": "$339.12M",
+        "kpiEbitdaValSub": "Margen 12.4%-$27.70M",
+        "kpiFcfVal": "$186.89M",
+        "kpiFcfValSub": "Conv. 55.1%FCF/Ing: 6.9%",
+        "kpiAttVal": "96.0%",
+        "kpiAttValSub": "Brecha NegativaBruto: 30.8%",
+        "kpiQtyVal": "40.97M",
+        "kpiQtyValSub": "Tarifa $/Q: $66.50vs 40.92M",
+        "kpiHealthVal": "97.2%",
+        "kpiHealthValSub": "Atípicos |Z|>2.1: 1HHI: 2026"
+      },
+      "chips": [
+        "Registros: 2,592 · Sin filtros restrictivos (100%)",
+        "Sin filtros restrictivos (100%)"
+      ],
+      "biRows": [
+        {
+          "unit": "Grocery & Perecederos",
+          "cells": [
+            "Grocery & Perecederos",
+            "15.60M",
+            "$55.43",
+            "$864,949,923",
+            "$896,639,356",
+            "-$31,689,433",
+            "96.5%",
+            "$4.22M",
+            "-$35.91M",
+            "$82,461,986",
+            "9.5%",
+            "$40,182,411",
+            "31.7%"
+          ]
+        },
+        {
+          "unit": "Walmart eCommerce & Pickup",
+          "cells": [
+            "Walmart eCommerce & Pickup",
+            "7.52M",
+            "$63.59",
+            "$478,033,605",
+            "$495,374,492",
+            "-$17,340,886",
+            "96.5%",
+            "$2.80M",
+            "-$20.14M",
+            "$51,799,906",
+            "10.8%",
+            "$26,939,055",
+            "17.5%"
+          ]
+        },
+        {
+          "unit": "Sam's Club (Mayorista)",
+          "cells": [
+            "Sam's Club (Mayorista)",
+            "3.93M",
+            "$120.86",
+            "$474,685,501",
+            "$492,261,854",
+            "-$17,576,353",
+            "96.4%",
+            "$974.9k",
+            "-$18.55M",
+            "$46,207,682",
+            "9.7%",
+            "$22,776,015",
+            "17.4%"
+          ]
+        },
+        {
+          "unit": "Mercancía General & Hogar",
+          "cells": [
+            "Mercancía General & Hogar",
+            "6.34M",
+            "$68.94",
+            "$437,097,065",
+            "$460,104,151",
+            "-$23,007,086",
+            "95.0%",
+            "-$3.44M",
+            "-$19.57M",
+            "$49,367,951",
+            "11.3%",
+            "$26,155,119",
+            "16.0%"
+          ]
+        },
+        {
+          "unit": "Salud, Farmacia & Óptica",
+          "cells": [
+            "Salud, Farmacia & Óptica",
+            "5.30M",
+            "$47.46",
+            "$251,408,819",
+            "$262,980,296",
+            "-$11,571,477",
+            "95.6%",
+            "-$240.9k",
+            "-$11.33M",
+            "$30,730,980",
+            "12.2%",
+            "$16,818,916",
+            "9.2%"
+          ]
+        },
+        {
+          "unit": "Walmart Connect & Marketplace",
+          "cells": [
+            "Walmart Connect & Marketplace",
+            "2.28M",
+            "$95.58",
+            "$218,397,574",
+            "$230,059,546",
+            "-$11,661,972",
+            "94.9%",
+            "-$1.74M",
+            "-$9.92M",
+            "$78,548,167",
+            "36.0%",
+            "$54,018,270",
+            "8.0%"
+          ]
+        }
+      ],
+      "biFoot": [
+        "TOTAL CONSOLIDADO",
+        "40.97M",
+        "$66.50",
+        "$2,724,572,489",
+        "$2,837,419,696",
+        "-$112,847,207",
+        "96.0%",
+        "$2.57M",
+        "-$115.42M",
+        "$339,116,673",
+        "12.4%",
+        "$186,889,786",
+        "100.0%"
+      ]
+    },
+    "year_2025": {
+      "kpis": {
+        "kpiRevVal": "$902.64M",
+        "kpiRevValSub": "-$31.33M vs PptoPpto: $933.97M",
+        "kpiEbitdaVal": "$111.45M",
+        "kpiEbitdaValSub": "Margen 12.3%-$8.82M",
+        "kpiFcfVal": "$61.24M",
+        "kpiFcfValSub": "Conv. 54.9%FCF/Ing: 6.8%",
+        "kpiAttVal": "96.6%",
+        "kpiAttValSub": "Brecha NegativaBruto: 30.6%",
+        "kpiQtyVal": "13.62M",
+        "kpiQtyValSub": "Tarifa $/Q: $66.26vs 13.52M",
+        "kpiHealthVal": "91.7%",
+        "kpiHealthValSub": "Atípicos |Z|>2.1: 1HHI: 2040"
+      },
+      "chips": [
+        "Año: 2025",
+        "(864 reg.)",
+        "Limpiar Filtros",
+        "Limpiar Filtros"
+      ],
+      "biRows": [
+        {
+          "unit": "Grocery & Perecederos",
+          "cells": [
+            "Grocery & Perecederos",
+            "5.23M",
+            "$55.39",
+            "$289,459,496",
+            "$297,193,385",
+            "-$7,733,889",
+            "97.4%",
+            "$3.83M",
+            "-$11.56M",
+            "$27,332,584",
+            "9.4%",
+            "$13,246,817",
+            "32.1%"
+          ]
+        },
+        {
+          "unit": "Sam's Club (Mayorista)",
+          "cells": [
+            "Sam's Club (Mayorista)",
+            "1.31M",
+            "$120.71",
+            "$158,569,144",
+            "$162,656,552",
+            "-$4,087,408",
+            "97.5%",
+            "$1.88M",
+            "-$5.97M",
+            "$15,377,560",
+            "9.7%",
+            "$7,564,148",
+            "17.6%"
+          ]
+        },
+        {
+          "unit": "Walmart eCommerce & Pickup",
+          "cells": [
+            "Walmart eCommerce & Pickup",
+            "2.46M",
+            "$63.18",
+            "$155,307,622",
+            "$160,774,781",
+            "-$5,467,158",
+            "96.6%",
+            "$1.40M",
+            "-$6.86M",
+            "$16,887,089",
+            "10.9%",
+            "$8,796,189",
+            "17.2%"
+          ]
+        },
+        {
+          "unit": "Mercancía General & Hogar",
+          "cells": [
+            "Mercancía General & Hogar",
+            "2.13M",
+            "$68.59",
+            "$145,766,474",
+            "$152,605,191",
+            "-$6,838,717",
+            "95.5%",
+            "$188.6k",
+            "-$7.03M",
+            "$16,580,893",
+            "11.4%",
+            "$8,811,550",
+            "16.1%"
+          ]
+        },
+        {
+          "unit": "Salud, Farmacia & Óptica",
+          "cells": [
+            "Salud, Farmacia & Óptica",
+            "1.76M",
+            "$47.33",
+            "$83,420,253",
+            "$86,740,884",
+            "-$3,320,631",
+            "96.2%",
+            "$430.0k",
+            "-$3.75M",
+            "$10,166,194",
+            "12.2%",
+            "$5,557,381",
+            "9.2%"
+          ]
+        },
+        {
+          "unit": "Walmart Connect & Marketplace",
+          "cells": [
+            "Walmart Connect & Marketplace",
+            "738,656",
+            "$94.92",
+            "$70,115,505",
+            "$74,000,373",
+            "-$3,884,868",
+            "94.8%",
+            "-$561.6k",
+            "-$3.32M",
+            "$25,109,047",
+            "35.8%",
+            "$17,259,872",
+            "7.8%"
+          ]
+        }
+      ],
+      "biFoot": [
+        "TOTAL CONSOLIDADO",
+        "13.62M",
+        "$66.26",
+        "$902,638,494",
+        "$933,971,165",
+        "-$31,332,671",
+        "96.6%",
+        "$7.16M",
+        "-$38.50M",
+        "$111,453,366",
+        "12.3%",
+        "$61,235,957",
+        "100.0%"
+      ]
+    },
+    "quarter_Q4": {
+      "kpis": {
+        "kpiRevVal": "$827.08M",
+        "kpiRevValSub": "-$38.12M vs PptoPpto: $865.20M",
+        "kpiEbitdaVal": "$104.68M",
+        "kpiEbitdaValSub": "Margen 12.7%-$8.94M",
+        "kpiFcfVal": "$58.05M",
+        "kpiFcfValSub": "Conv. 55.5%FCF/Ing: 7.0%",
+        "kpiAttVal": "95.6%",
+        "kpiAttValSub": "Brecha NegativaBruto: 31.2%",
+        "kpiQtyVal": "12.25M",
+        "kpiQtyValSub": "Tarifa $/Q: $67.51vs 12.31M",
+        "kpiHealthVal": "100.0%",
+        "kpiHealthValSub": "Atípicos |Z|>2.1: 0HHI: 1983"
+      },
+      "chips": [
+        "Trim.: Q4",
+        "(648 reg.)",
+        "Limpiar Filtros",
+        "Limpiar Filtros"
+      ],
+      "biRows": [
+        {
+          "unit": "Grocery & Perecederos",
+          "cells": [
+            "Grocery & Perecederos",
+            "4.48M",
+            "$55.84",
+            "$249,909,634",
+            "$263,017,715",
+            "-$13,108,080",
+            "95.0%",
+            "-$2.48M",
+            "-$10.63M",
+            "$23,555,454",
+            "9.4%",
+            "$11,404,494",
+            "30.2%"
+          ]
+        },
+        {
+          "unit": "Walmart eCommerce & Pickup",
+          "cells": [
+            "Walmart eCommerce & Pickup",
+            "2.41M",
+            "$64.18",
+            "$154,439,207",
+            "$159,758,446",
+            "-$5,319,239",
+            "96.7%",
+            "$975.4k",
+            "-$6.29M",
+            "$16,857,234",
+            "10.9%",
+            "$8,796,079",
+            "18.7%"
+          ]
+        },
+        {
+          "unit": "Sam's Club (Mayorista)",
+          "cells": [
+            "Sam's Club (Mayorista)",
+            "1.16M",
+            "$122.26",
+            "$141,502,546",
+            "$146,895,282",
+            "-$5,392,737",
+            "96.3%",
+            "-$375.9k",
+            "-$5.02M",
+            "$13,782,717",
+            "9.7%",
+            "$6,795,799",
+            "17.1%"
+          ]
+        },
+        {
+          "unit": "Mercancía General & Hogar",
+          "cells": [
+            "Mercancía General & Hogar",
+            "1.98M",
+            "$69.71",
+            "$138,287,725",
+            "$144,916,948",
+            "-$6,629,223",
+            "95.4%",
+            "-$905.7k",
+            "-$5.72M",
+            "$15,772,354",
+            "11.4%",
+            "$8,391,509",
+            "16.7%"
+          ]
+        },
+        {
+          "unit": "Walmart Connect & Marketplace",
+          "cells": [
+            "Walmart Connect & Marketplace",
+            "755,223",
+            "$95.94",
+            "$72,454,543",
+            "$76,725,147",
+            "-$4,270,604",
+            "94.4%",
+            "-$675.8k",
+            "-$3.59M",
+            "$26,009,460",
+            "35.9%",
+            "$17,883,371",
+            "8.8%"
+          ]
+        },
+        {
+          "unit": "Salud, Farmacia & Óptica",
+          "cells": [
+            "Salud, Farmacia & Óptica",
+            "1.47M",
+            "$47.85",
+            "$70,484,384",
+            "$73,888,482",
+            "-$3,404,098",
+            "95.4%",
+            "-$213.5k",
+            "-$3.19M",
+            "$8,704,889",
+            "12.4%",
+            "$4,783,122",
+            "8.5%"
+          ]
+        }
+      ],
+      "biFoot": [
+        "TOTAL CONSOLIDADO",
+        "12.25M",
+        "$67.51",
+        "$827,078,038",
+        "$865,202,019",
+        "-$38,123,982",
+        "95.6%",
+        "-$3.68M",
+        "-$34.45M",
+        "$104,682,109",
+        "12.7%",
+        "$58,054,374",
+        "100.0%"
+      ]
+    },
+    "unit_grocery": {
+      "kpis": {
+        "kpiRevVal": "$864.95M",
+        "kpiRevValSub": "-$31.69M vs PptoPpto: $896.64M",
+        "kpiEbitdaVal": "$82.46M",
+        "kpiEbitdaValSub": "Margen 9.5%-$7.78M",
+        "kpiFcfVal": "$40.18M",
+        "kpiFcfValSub": "Conv. 48.7%FCF/Ing: 4.6%",
+        "kpiAttVal": "96.5%",
+        "kpiAttValSub": "Brecha NegativaBruto: 26.7%",
+        "kpiQtyVal": "15.60M",
+        "kpiQtyValSub": "Tarifa $/Q: $55.43vs 15.53M",
+        "kpiHealthVal": "97.2%",
+        "kpiHealthValSub": "Atípicos |Z|>2.1: 1HHI: 10000"
+      },
+      "chips": [
+        "Unidad: Grocery & Perecederos",
+        "(432 reg.)",
+        "Limpiar Filtros",
+        "Limpiar Filtros"
+      ],
+      "biRows": [
+        {
+          "unit": "Grocery & Perecederos",
+          "cells": [
+            "Grocery & Perecederos",
+            "15.60M",
+            "$55.43",
+            "$864,949,923",
+            "$896,639,356",
+            "-$31,689,433",
+            "96.5%",
+            "$4.22M",
+            "-$35.91M",
+            "$82,461,986",
+            "9.5%",
+            "$40,182,411",
+            "31.7%"
+          ]
+        },
+        {
+          "unit": "Walmart eCommerce & Pickup",
+          "cells": [
+            "Walmart eCommerce & Pickup",
+            "7.52M",
+            "$63.59",
+            "$478,033,605",
+            "$495,374,492",
+            "-$17,340,886",
+            "96.5%",
+            "$2.80M",
+            "-$20.14M",
+            "$51,799,906",
+            "10.8%",
+            "$26,939,055",
+            "17.5%"
+          ]
+        },
+        {
+          "unit": "Sam's Club (Mayorista)",
+          "cells": [
+            "Sam's Club (Mayorista)",
+            "3.93M",
+            "$120.86",
+            "$474,685,501",
+            "$492,261,854",
+            "-$17,576,353",
+            "96.4%",
+            "$974.9k",
+            "-$18.55M",
+            "$46,207,682",
+            "9.7%",
+            "$22,776,015",
+            "17.4%"
+          ]
+        },
+        {
+          "unit": "Mercancía General & Hogar",
+          "cells": [
+            "Mercancía General & Hogar",
+            "6.34M",
+            "$68.94",
+            "$437,097,065",
+            "$460,104,151",
+            "-$23,007,086",
+            "95.0%",
+            "-$3.44M",
+            "-$19.57M",
+            "$49,367,951",
+            "11.3%",
+            "$26,155,119",
+            "16.0%"
+          ]
+        },
+        {
+          "unit": "Salud, Farmacia & Óptica",
+          "cells": [
+            "Salud, Farmacia & Óptica",
+            "5.30M",
+            "$47.46",
+            "$251,408,819",
+            "$262,980,296",
+            "-$11,571,477",
+            "95.6%",
+            "-$240.9k",
+            "-$11.33M",
+            "$30,730,980",
+            "12.2%",
+            "$16,818,916",
+            "9.2%"
+          ]
+        },
+        {
+          "unit": "Walmart Connect & Marketplace",
+          "cells": [
+            "Walmart Connect & Marketplace",
+            "2.28M",
+            "$95.58",
+            "$218,397,574",
+            "$230,059,546",
+            "-$11,661,972",
+            "94.9%",
+            "-$1.74M",
+            "-$9.92M",
+            "$78,548,167",
+            "36.0%",
+            "$54,018,270",
+            "8.0%"
+          ]
+        }
+      ],
+      "biFoot": [
+        "TOTAL CONSOLIDADO",
+        "40.97M",
+        "$66.50",
+        "$2,724,572,489",
+        "$2,837,419,696",
+        "-$112,847,207",
+        "96.0%",
+        "$2.57M",
+        "-$115.42M",
+        "$339,116,673",
+        "12.4%",
+        "$186,889,786",
+        "100.0%"
+      ]
+    },
+    "region_us": {
+      "kpis": {
+        "kpiRevVal": "$1.58B",
+        "kpiRevValSub": "-$67.49M vs PptoPpto: $1.65B",
+        "kpiEbitdaVal": "$195.75M",
+        "kpiEbitdaValSub": "Margen 12.4%-$17.08M",
+        "kpiFcfVal": "$107.71M",
+        "kpiFcfValSub": "Conv. 55.0%FCF/Ing: 6.8%",
+        "kpiAttVal": "95.9%",
+        "kpiAttValSub": "Brecha NegativaBruto: 30.8%",
+        "kpiQtyVal": "23.76M",
+        "kpiQtyValSub": "Tarifa $/Q: $66.47vs 23.75M",
+        "kpiHealthVal": "97.2%",
+        "kpiHealthValSub": "Atípicos |Z|>2.1: 1HHI: 2028"
+      },
+      "chips": [
+        "Región: Walmart U.S. (Norteamérica)",
+        "(648 reg.)",
+        "Limpiar Filtros",
+        "Limpiar Filtros"
+      ],
+      "biRows": [
+        {
+          "unit": "Grocery & Perecederos",
+          "cells": [
+            "Grocery & Perecederos",
+            "9.06M",
+            "$55.41",
+            "$501,752,630",
+            "$521,470,351",
+            "-$19,717,720",
+            "96.2%",
+            "$1.37M",
+            "-$21.08M",
+            "$47,322,089",
+            "9.4%",
+            "$22,919,219",
+            "31.8%"
+          ]
+        },
+        {
+          "unit": "Walmart eCommerce & Pickup",
+          "cells": [
+            "Walmart eCommerce & Pickup",
+            "4.36M",
+            "$63.73",
+            "$278,140,185",
+            "$287,270,410",
+            "-$9,130,224",
+            "96.8%",
+            "$1.98M",
+            "-$11.11M",
+            "$30,326,474",
+            "10.9%",
+            "$15,816,475",
+            "17.6%"
+          ]
+        },
+        {
+          "unit": "Sam's Club (Mayorista)",
+          "cells": [
+            "Sam's Club (Mayorista)",
+            "2.28M",
+            "$120.90",
+            "$275,585,863",
+            "$285,363,991",
+            "-$9,778,128",
+            "96.6%",
+            "$870.1k",
+            "-$10.65M",
+            "$26,725,145",
+            "9.7%",
+            "$13,145,878",
+            "17.5%"
+          ]
+        },
+        {
+          "unit": "Mercancía General & Hogar",
+          "cells": [
+            "Mercancía General & Hogar",
+            "3.66M",
+            "$68.88",
+            "$252,389,802",
+            "$266,596,004",
+            "-$14,206,203",
+            "94.7%",
+            "-$2.68M",
+            "-$11.53M",
+            "$28,534,888",
+            "11.3%",
+            "$15,124,380",
+            "16.0%"
+          ]
+        },
+        {
+          "unit": "Salud, Farmacia & Óptica",
+          "cells": [
+            "Salud, Farmacia & Óptica",
+            "3.08M",
+            "$47.35",
+            "$145,703,910",
+            "$152,480,230",
+            "-$6,776,320",
+            "95.6%",
+            "$126.3k",
+            "-$6.90M",
+            "$17,904,547",
+            "12.3%",
+            "$9,819,154",
+            "9.2%"
+          ]
+        },
+        {
+          "unit": "Walmart Connect & Marketplace",
+          "cells": [
+            "Walmart Connect & Marketplace",
+            "1.32M",
+            "$95.24",
+            "$125,540,244",
+            "$133,417,237",
+            "-$7,876,993",
+            "94.1%",
+            "-$1.70M",
+            "-$6.17M",
+            "$44,937,284",
+            "35.8%",
+            "$30,888,289",
+            "8.0%"
+          ]
+        }
+      ],
+      "biFoot": [
+        "TOTAL CONSOLIDADO",
+        "23.76M",
+        "$66.47",
+        "$1,579,112,635",
+        "$1,646,598,223",
+        "-$67,485,588",
+        "95.9%",
+        "-$42.6k",
+        "-$67.44M",
+        "$195,750,427",
+        "12.4%",
+        "$107,713,396",
+        "100.0%"
+      ]
+    }
+  },
+  "views": {
+    "pnl": {
+      "rows": [
+        {
+          "cls": "",
+          "cells": [
+            "(+) Facturación Bruta Comercial",
+            "$2,841,292,507",
+            "104.3%",
+            "$3,021,851,976",
+            "-$180,559,469",
+            "-6.0%"
+          ]
+        },
+        {
+          "cls": "",
+          "cells": [
+            "(-) Descuentos, Bonificaciones & Rebates",
+            "-$116,720,018",
+            "-4.3%",
+            "-$184,432,280",
+            "+$67,712,262",
+            "+36.7%"
+          ]
+        },
+        {
+          "cls": "pnl-subtotal",
+          "cells": [
+            "(=) NIVEL 1 · INGRESOS OPERATIVOS NETOS",
+            "$2,724,572,489",
+            "100.0%",
+            "$2,837,419,696",
+            "-$112,847,207",
+            "-4.0%"
+          ]
+        },
+        {
+          "cls": "",
+          "cells": [
+            "(-) Costo Directo de Ventas / Servicios (COGS)",
+            "-$1,884,835,925",
+            "-69.2%",
+            "-$1,960,520,501",
+            "+$75,684,575",
+            "+3.9%"
+          ]
+        },
+        {
+          "cls": "pnl-subtotal",
+          "cells": [
+            "(=) NIVEL 2 · UTILIDAD BRUTA (GROSS PROFIT)",
+            "$839,736,564",
+            "30.8%",
+            "$876,899,195",
+            "-$37,162,631",
+            "-4.2%"
+          ]
+        },
+        {
+          "cls": "",
+          "cells": [
+            "(-) Inversión Comercial, Marketing & Adquisición",
+            "-$78,879,535",
+            "-2.9%",
+            "-$153,025,277",
+            "+$74,145,743",
+            "+48.5%"
+          ]
+        },
+        {
+          "cls": "",
+          "cells": [
+            "(-) Gastos Operativos I+D, Tecnología & Administración (SG&A)",
+            "-$421,740,356",
+            "-15.5%",
+            "-$357,058,981",
+            "-$64,681,376",
+            "-18.1%"
+          ]
+        },
+        {
+          "cls": "pnl-subtotal",
+          "cells": [
+            "(=) NIVEL 3 · EBITDA OPERATIVO",
+            "$339,116,673",
+            "12.4%",
+            "$366,814,937",
+            "-$27,698,264",
+            "-7.6%"
+          ]
+        },
+        {
+          "cls": "",
+          "cells": [
+            "(-) Impuesto Corporativo Estimado & CAPEX de Mantenimiento",
+            "-$152,226,886",
+            "-5.6%",
+            "-$161,808,497",
+            "+$9,581,611",
+            "+5.9%"
+          ]
+        },
+        {
+          "cls": "pnl-subtotal",
+          "cells": [
+            "(=) NIVEL 4 · FLUJO DE CAJA LIBRE (FREE CASH FLOW)",
+            "$186,889,786",
+            "6.9%",
+            "$205,006,440",
+            "-$18,116,653",
+            "-8.8%"
+          ]
+        }
+      ]
+    },
+    "analytics": {
+      "labModelStats": "MAPE: 2.71% · R² Ajuste: 97.4% · RMSE: 2.71M · Anomalías |Z|>2.1: 6",
+      "labOlsFormula": "EBITDA = -$1.05M + 0.138 × Ingresos | R² = 100.0%"
+    },
+    "whatifDefault": {
+      "simKpiRev": "$2.72B",
+      "simKpiRevSub": "Base: $2.72B",
+      "simKpiEbitda": "$339.12M",
+      "simKpiEbitdaSub": "-$0 (12.4%)",
+      "simKpiNpv": "$271.49M",
+      "simKpiNpvSub": "WACC 7.5% · Base Anual (36M)",
+      "simKpiVar": "$97.05M",
+      "simKpiVarSub": "CVaR 95%: $47.26M",
+      "simKpiProb": "41.4%",
+      "simKpiProbSub": "vs Ppto ($366.81M)",
+      "lblDQ": "0.0%",
+      "lblDP": "0.0%",
+      "lblElast": "-0.65",
+      "lblDCogs": "0.0%",
+      "lblDOpex": "0.0%",
+      "lblWacc": "7.5%"
+    },
+    "whatifBullPreset": {
+      "simKpiRev": "$3.10B",
+      "simKpiRevSub": "Base: $2.72B",
+      "simKpiEbitda": "$590.22M",
+      "simKpiEbitdaSub": "+$251.11M (19.0%)",
+      "simKpiNpv": "$541.79M",
+      "lblDQ": "+12.0%",
+      "lblDP": "+3.5%",
+      "lblElast": "-0.50",
+      "lblDCogs": "-2.5%",
+      "lblDOpex": "-2.0%",
+      "lblWacc": "7.0%"
+    },
+    "explorer": {
+      "pivotGroupBy": "unit",
+      "rows": [
+        [
+          "Grocery & Perecederos",
+          "432",
+          "15.60M",
+          "$864,949,923",
+          "$896,639,356",
+          "96.5%",
+          "$82,461,986",
+          "9.5%",
+          "$40,182,411",
+          "31.7%",
+          "31.7% (Top 80%)"
+        ],
+        [
+          "Walmart eCommerce & Pickup",
+          "432",
+          "7.52M",
+          "$478,033,605",
+          "$495,374,492",
+          "96.5%",
+          "$51,799,906",
+          "10.8%",
+          "$26,939,055",
+          "17.5%",
+          "49.3% (Top 80%)"
+        ],
+        [
+          "Sam's Club (Mayorista)",
+          "432",
+          "3.93M",
+          "$474,685,501",
+          "$492,261,854",
+          "96.4%",
+          "$46,207,682",
+          "9.7%",
+          "$22,776,015",
+          "17.4%",
+          "66.7% (Top 80%)"
+        ],
+        [
+          "Mercancía General & Hogar",
+          "432",
+          "6.34M",
+          "$437,097,065",
+          "$460,104,151",
+          "95.0%",
+          "$49,367,951",
+          "11.3%",
+          "$26,155,119",
+          "16.0%",
+          "82.8%"
+        ],
+        [
+          "Salud, Farmacia & Óptica",
+          "432",
+          "5.30M",
+          "$251,408,819",
+          "$262,980,296",
+          "95.6%",
+          "$30,730,980",
+          "12.2%",
+          "$16,818,916",
+          "9.2%",
+          "92.0%"
+        ],
+        [
+          "Walmart Connect & Marketplace",
+          "432",
+          "2.28M",
+          "$218,397,574",
+          "$230,059,546",
+          "94.9%",
+          "$78,548,167",
+          "36.0%",
+          "$54,018,270",
+          "8.0%",
+          "100.0%"
+        ]
+      ]
+    }
+  },
+  "consoleErrors": [],
+  "pageErrors": []
+}

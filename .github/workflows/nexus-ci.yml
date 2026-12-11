@@ -1,0 +1,111 @@
+name: Nexus_Quant_CI_Quality_Gate
+
+on:
+  push:
+    branches:
+      - master
+      - main
+      - 'feature/nexus-*'
+    paths:
+      - 'FinancialDashboard.htm'
+      - 'Dashboard.html'
+      - 'css/nexus-*'
+      - 'fonts/nexus/**'
+      - 'site_libs/echarts-5.6.0/**'
+      - 'nexus/**'
+      - '.github/workflows/nexus-*.yml'
+  pull_request:
+    branches:
+      - master
+      - main
+    paths:
+      - 'FinancialDashboard.htm'
+      - 'Dashboard.html'
+      - 'css/nexus-*'
+      - 'fonts/nexus/**'
+      - 'site_libs/echarts-5.6.0/**'
+      - 'nexus/**'
+      - '.github/workflows/nexus-*.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality_gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'nexus/package-lock.json'
+
+      - name: Install dependencies
+        working-directory: nexus
+        run: npm ci
+
+      - name: Run static lint & workflow guard
+        working-directory: nexus
+        run: npm run lint
+
+      - name: Verify links, assets, DOM IDs & ECharts SRI
+        working-directory: nexus
+        run: npm run check:links
+
+      - name: Validate JSON schemas, SHA-256 & accounting reconciliation
+        working-directory: nexus
+        run: npm run data:validate
+
+      - name: Run unit test suite (>= 90% coverage)
+        working-directory: nexus
+        run: npm test
+
+      - name: Install Playwright Chromium
+        working-directory: nexus
+        run: npx playwright install --with-deps chromium
+
+      - name: Run end-to-end Playwright suite
+        working-directory: nexus
+        run: npm run e2e
+
+      - name: Run mobile Lighthouse CI with budget assertions
+        working-directory: nexus
+        run: npm run lighthouse:ci
+
+      - name: Upload Lighthouse CI artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-lighthouse-ci
+          path: |
+            nexus/reports/lighthouse-ci.json
+            nexus/reports/lighthouse-ci.html
+          retention-days: 14
+
+  pages_publish_gate:
+    needs: quality_gate
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout verified revision
+        uses: actions/checkout@v4
+
+      - name: Verify GitHub Pages deployment readiness
+        run: |
+          test -f .nojekyll
+          test -f FinancialDashboard.htm
+          test -f nexus/data/manifest.json
+          echo "All CI gates passed; branch ready for GitHub Pages static publishing."

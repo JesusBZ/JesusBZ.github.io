@@ -1,0 +1,23 @@
+{
+  "name": "nexus-quant-suite",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"**/src/core/**\" --test-coverage-include=\"**/src/data/**\" --test-coverage-include=\"**/src/calc/**\" --test-coverage-include=\"**/src/import/**\" --test-coverage-include=\"**/src/export/**\" --test-coverage-include=\"**/src/charts/a11yTable.js\" --test-coverage-lines=90 tests/unit/*.test.mjs",
+    "lint": "node tools/lint.mjs",
+    "check:links": "node tools/check-links.mjs",
+    "data:generate": "node tools/generate-data.mjs",
+    "data:validate": "node tools/validate-data.mjs",
+    "pree2e": "node tools/make-big-csv.mjs",
+    "e2e": "playwright test",
+    "lighthouse:ci": "node tools/lighthouse-run.mjs --serve --assert --label ci",
+    "docs:screenshots": "node tools/capture-screenshots.mjs",
+    "serve": "node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "chrome-launcher": "1.2.3",
+    "lighthouse": "12.8.2"
+  }
+}

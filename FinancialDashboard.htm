@@ -74,25 +74,10 @@
   <link rel="icon" type="image/svg+xml" href="imagenes/jbz-favicon.svg?v=20261119a" />
   <link rel="icon" type="image/png" sizes="32x32" href="imagenes/jbz-favicon-32.png?v=20261119a" />
   <link rel="shortcut icon" href="favicon.ico?v=20261119a" type="image/x-icon" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261123d" />
-
-  <!-- Motor Gráfico Interactivo Local -->
-  <script src="site_libs/plotly-main-1.52.2/plotly-latest.min.js"></script>
-
-  <!-- Google Analytics 4 -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-9M6MYPFL3M"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-9M6MYPFL3M', {
-      'linker': { 'domains': ['jesusbzerpa.github.io', 'jesusbezerpa.github.io', 'jesusbz.github.io'] }
-    });
-  </script>
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/plus-jakarta-sans-latin-wght-normal.woff2" />
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/jetbrains-mono-latin-wght-normal.woff2" />
+  <link rel="stylesheet" href="css/nexus-fonts.css?v=20261211e" />
+  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261211e" />
 </head>
 <body>
   <h1 class="sr-only">Nexus Quant: Analítica Financiera, Inteligencia Empresarial y Control Presupuestario (FP&amp;A) por Jesús Benjamín Zerpa</h1>
@@ -101,116 +86,168 @@
        CINTILLO SUPERIOR DE COMANDO (5 MÓDULOS + MODO DUAL NAVY/CLARO)
        ========================================================================= -->
   <header class="nx-topbar">
-    <div class="nx-brand">
-      <div class="nx-brand-badge" aria-hidden="true">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
-          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#D9C29A" stroke-width="1.8" fill="rgba(184,149,90,0.2)"/>
-          <polyline points="7,14 10.5,10 13.5,13 17,8.5" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      <div>
-        <div class="nx-brand-title">NEXUS QUANT &middot; ANALÍTICA FINANCIERA Y CONTROL PRESUPUESTARIO (FP&amp;A)</div>
-        <div class="nx-brand-sub">
-          <span class="nx-pulse" aria-hidden="true"></span>
-          <span id="activeDatasetLabel">Caso Paramétrico: Walmart Inc. (NYSE: WMT) &middot; Retail Omnicanal</span>
-          <span>&middot; Jesús Benjamín Zerpa</span>
+    <div class="nx-topbar-row">
+      <div class="nx-brand">
+        <div class="nx-brand-badge" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+            <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#D9C29A" stroke-width="1.8" fill="rgba(184,149,90,0.2)"/>
+            <polyline points="7,14 10.5,10 13.5,13 17,8.5" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="nx-brand-title" data-i18n="brand.title">NEXUS QUANT &middot; ANALÍTICA FINANCIERA Y CONTROL PRESUPUESTARIO (FP&amp;A)</div>
+          <div class="nx-brand-sub">
+            <span class="nx-pulse" aria-hidden="true"></span>
+            <span id="activeDatasetLabel">Caso Paramétrico: Walmart Inc. (NYSE: WMT) &middot; Retail Omnicanal</span>
+            <span data-i18n="brand.byline">&middot; Jesús Benjamín Zerpa</span>
+            <span id="dataTransparencyTag" class="nx-data-tag" data-i18n="brand.transparency">Datos paramétricos simulados; no son cifras reportadas por Walmart</span>
+            <span class="nx-data-note" data-i18n="brand.granularityNote">Granularidad mensual simulada: los reportes reales de WMT son trimestrales; ejercicio fiscal Feb–Ene.</span>
+          </div>
         </div>
       </div>
+
+      <div class="nx-actions" role="toolbar" aria-label="Acciones del tablero" data-i18n-attr="aria-label:toolbar.aria">
+        <button type="button" class="nx-btn nx-btn-gold" id="btnRandomSeed" title="Generar nueva realización estocástica semillada (36 meses × 6 unidades)" data-i18n-attr="title:btn.newScenarioTitle">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          <span class="nx-btn-label" data-i18n="btn.newScenario">Nuevo Escenario</span>
+        </button>
+        <div class="nx-btn-group" role="group" aria-label="Preferencias de vista" data-i18n-attr="aria-label:toolbar.view">
+          <button type="button" class="nx-btn" id="btnToggleTheme" title="Alternar entre tema oscuro, claro o automático del sistema" data-i18n-attr="title:btn.themeTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <span id="themeLabel" class="nx-btn-label">Navy Oscuro</span>
+          </button>
+          <button type="button" class="nx-btn" id="btnLang" title="Cambiar idioma entre Español e Inglés" data-i18n-attr="title:btn.langTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.lang">ES / EN</span>
+          </button>
+        </div>
+        <div class="nx-btn-group" role="group" aria-label="Compartir y ajustes" data-i18n-attr="aria-label:toolbar.share">
+          <button type="button" class="nx-btn" id="btnShareLink" title="Copiar enlace compartible con el estado activo" data-i18n-attr="title:btn.shareTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.share">Compartir</span>
+          </button>
+          <button type="button" class="nx-btn" id="btnPrefs" title="Configurar paleta para daltonismo, tema y umbrales de semáforo" data-i18n-attr="title:btn.prefsTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.prefs">Prefs</span>
+          </button>
+        </div>
+        <div class="nx-btn-group" role="group" aria-label="Exportar" data-i18n-attr="aria-label:toolbar.export">
+          <button type="button" class="nx-btn" id="btnExportCsv" title="Exportar corte filtrado a formato CSV" data-i18n-attr="title:btn.csvTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.csv">CSV</span>
+          </button>
+          <button type="button" class="nx-btn" id="btnPrint" title="Imprimir o exportar vista a PDF paginado" data-i18n-attr="title:btn.pdfTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.pdf">PDF</span>
+          </button>
+        </div>
+        <a href="Dashboard.html" class="nx-btn" id="btnBackToPost" title="Regresar al artículo metodológico" data-i18n-attr="title:btn.articleTitle">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          <span class="nx-btn-label" data-i18n="btn.article">Artículo</span>
+        </a>
+      </div>
     </div>
 
-    <nav class="nx-tabs" aria-label="Módulos Analíticos">
-      <button type="button" class="nx-tab active" data-view="view-bi">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        <span>1. Resumen BI</span>
+    <nav class="nx-tabs" role="tablist" aria-label="Módulos Analíticos" data-i18n-attr="aria-label:nav.aria">
+      <button type="button" class="nx-tab active" id="tab-bi" role="tab" aria-controls="view-bi" aria-selected="true" tabindex="0" data-view="view-bi">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        <span data-i18n="tab.bi">1. Resumen BI</span>
+        <span class="nx-tab-badge" data-badge-for="bi" hidden></span>
       </button>
-      <button type="button" class="nx-tab" data-view="view-pnl">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        <span>2. Estado P&amp;G y Variaciones</span>
+      <button type="button" class="nx-tab" id="tab-pnl" role="tab" aria-controls="view-pnl" aria-selected="false" tabindex="-1" data-view="view-pnl">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span data-i18n="tab.pnl">2. Estado P&amp;G y Variaciones</span>
+        <span class="nx-tab-badge" data-badge-for="pnl" hidden></span>
       </button>
-      <button type="button" class="nx-tab" data-view="view-analytics">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        <span>3. Pronóstico y Regresión</span>
+      <button type="button" class="nx-tab" id="tab-analytics" role="tab" aria-controls="view-analytics" aria-selected="false" tabindex="-1" data-view="view-analytics">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span data-i18n="tab.analytics">3. Pronóstico y Regresión</span>
+        <span class="nx-tab-badge" data-badge-for="analytics" hidden></span>
       </button>
-      <button type="button" class="nx-tab" data-view="view-whatif">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        <span>4. Sensibilidad y Monte Carlo</span>
+      <button type="button" class="nx-tab" id="tab-whatif" role="tab" aria-controls="view-whatif" aria-selected="false" tabindex="-1" data-view="view-whatif">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <span data-i18n="tab.whatif">4. Sensibilidad y Monte Carlo</span>
+        <span class="nx-tab-badge" data-badge-for="whatif" hidden></span>
       </button>
-      <button type="button" class="nx-tab" data-view="view-explorer">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
-        <span>5. Tabla Dinámica y CSV</span>
+      <button type="button" class="nx-tab" id="tab-explorer" role="tab" aria-controls="view-explorer" aria-selected="false" tabindex="-1" data-view="view-explorer">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+        <span data-i18n="tab.explorer">5. Tabla Dinámica y CSV</span>
+        <span class="nx-tab-badge" data-badge-for="explorer" hidden></span>
       </button>
     </nav>
-
-    <div class="nx-actions">
-      <button type="button" class="nx-btn nx-btn-gold" id="btnRandomSeed" title="Generar nueva realización estocástica semillada (36 meses × 6 unidades)">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-        <span>Nuevo Escenario</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnToggleTheme" title="Alternar entre tema oscuro Navy &amp; Gold y Modo Claro ejecutivo">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        <span>Modo Claro</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnExportCsv" title="Exportar corte filtrado a formato CSV">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span>CSV</span>
-      </button>
-      <button type="button" class="nx-btn" onclick="window.print()" title="Imprimir o exportar vista a PDF">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-        <span>PDF</span>
-      </button>
-      <a href="Dashboard.html" class="nx-btn" id="btnBackToPost" title="Regresar al artículo metodológico">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        <span>Artículo</span>
-      </a>
-    </div>
   </header>
 
   <main class="nx-shell">
+    <div class="nx-print-header" id="printHeader"></div>
 
     <!-- =======================================================================
          SEGMENTADORES GLOBALES BIDIRECCIONALES
          ======================================================================= -->
-    <section class="nx-slicer-bar" aria-label="Segmentadores dimensionales y filtrado cruzado">
+    <section class="nx-slicer-bar" aria-label="Segmentadores dimensionales y filtrado cruzado" data-i18n-attr="aria-label:slicer.aria">
       <div class="nx-slicer-row">
         <div class="nx-slicer-controls">
-          <div class="nx-field">
-            <label class="nx-label" for="selDataset">Conjunto de Datos</label>
+          <div class="nx-field nx-field-wide">
+            <label class="nx-label" for="selDataset" data-i18n="slicer.dataset">Conjunto de Datos</label>
             <select id="selDataset" class="nx-select">
-              <option value="WALMART_WMT">1. Walmart Inc. (WMT) — Retail Omnicanal</option>
-              <option value="RETAIL_CLUB">2. Formato Mayorista y Membresías</option>
-              <option value="RETAIL_OMNI">3. Supermercados, Farmacia y Omnicanal</option>
+              <option value="WALMART_WMT" data-i18n="slicer.dsWmt">1. Walmart Inc. (WMT) — Retail Omnicanal</option>
+              <option value="RETAIL_CLUB" data-i18n="slicer.dsClub">2. Formato Mayorista y Membresías</option>
+              <option value="RETAIL_OMNI" data-i18n="slicer.dsOmni">3. Supermercados, Farmacia y Omnicanal</option>
             </select>
           </div>
           <div class="nx-field">
-            <label class="nx-label" for="selYear">Ejercicio Fiscal</label>
+            <label class="nx-label" for="selCalendar" data-i18n="slicer.calendar">Calendario</label>
+            <select id="selCalendar" class="nx-select">
+              <option value="fiscal" selected data-i18n="slicer.calFiscal">Fiscal WMT (Feb–Ene)</option>
+              <option value="calendar" data-i18n="slicer.calCalendar">Calendario (Ene–Dic)</option>
+            </select>
+          </div>
+          <div class="nx-field">
+            <label class="nx-label" for="selYear" data-i18n="slicer.year">Ejercicio Fiscal</label>
             <select id="selYear" class="nx-select"></select>
           </div>
           <div class="nx-field">
-            <label class="nx-label" for="selQuarter">Trimestre</label>
+            <label class="nx-label" for="selQuarter" data-i18n="slicer.quarter">Trimestre</label>
             <select id="selQuarter" class="nx-select">
               <option value="ALL">Todos (Q1–Q4)</option>
-              <option value="Q1">Q1 (Ene–Mar)</option>
-              <option value="Q2">Q2 (Abr–Jun)</option>
-              <option value="Q3">Q3 (Jul–Sep)</option>
-              <option value="Q4">Q4 (Oct–Dic)</option>
+              <option value="Q1">Q1 (Feb–Abr)</option>
+              <option value="Q2">Q2 (May–Jul)</option>
+              <option value="Q3">Q3 (Ago–Oct)</option>
+              <option value="Q4">Q4 (Nov–Ene)</option>
             </select>
           </div>
           <div class="nx-field">
-            <label class="nx-label" for="selRegion">Región Geográfica</label>
+            <label class="nx-label" for="selRegion" data-i18n="slicer.region">Región Geográfica</label>
             <select id="selRegion" class="nx-select"></select>
           </div>
           <div class="nx-field">
-            <label class="nx-label" for="selSegment">Segmento Comercial</label>
+            <label class="nx-label" for="selSegment" data-i18n="slicer.segment">Segmento Comercial</label>
             <select id="selSegment" class="nx-select"></select>
+          </div>
+          <div class="nx-field nx-seed-field">
+            <label class="nx-label" for="inpSeed" data-i18n="slicer.seed">Semilla Dataset</label>
+            <div class="nx-seed-row">
+              <input type="number" id="inpSeed" class="nx-input" min="1" max="2147483647" value="20261121" aria-label="Semilla determinista del conjunto de datos" data-i18n-attr="aria-label:slicer.seedAria" />
+              <button type="button" class="nx-btn" id="btnApplySeed" data-i18n="btn.apply">Aplicar</button>
+            </div>
           </div>
         </div>
 
         <div class="nx-slicer-bottom-row">
           <div class="nx-unit-bar">
-            <span class="nx-label">Unidades:</span>
+            <span class="nx-label" data-i18n="slicer.units">Unidades:</span>
             <div id="unitPills" class="nx-unit-pills"></div>
           </div>
           <div id="activeFilterStrip" class="nx-active-filters"></div>
+        </div>
+
+        <div class="nx-saved-views-row">
+          <span class="nx-label" data-i18n="slicer.savedViews">Vistas Guardadas</span>
+          <select id="selSavedViews" class="nx-select" aria-label="Vistas Guardadas" data-i18n-attr="aria-label:slicer.savedViews">
+            <option value="" data-i18n="slicer.savedViewsPh">Vistas guardadas...</option>
+          </select>
+          <input type="text" id="inpViewName" class="nx-input" maxlength="60" placeholder="Nombre de la vista..." data-i18n-attr="placeholder:slicer.viewNamePh;aria-label:slicer.viewNamePh" />
+          <button type="button" class="nx-btn nx-btn-gold" id="btnSaveView" data-i18n="slicer.saveViewBtn">Guardar Vista</button>
+          <button type="button" class="nx-btn" id="btnDeleteView" data-i18n="slicer.delViewBtn">Eliminar Vista</button>
         </div>
       </div>
     </section>
@@ -218,80 +255,121 @@
     <!-- =======================================================================
          CINTA GLOBAL DE 6 INDICADORES CUANTITATIVOS
          ======================================================================= -->
-    <section class="nx-kpi-grid" aria-label="Indicadores financieros y estadísticos sincronizados">
+    <section class="nx-kpi-grid" aria-label="Indicadores financieros y estadísticos sincronizados" data-i18n-attr="aria-label:kpi.aria">
       <article class="nx-kpi-card sky">
         <span class="nx-kpi-lbl">
-          <span>Ingresos Netos ($)</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          <span data-i18n="kpi.rev">Ingresos Netos ($)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
         </span>
-        <div id="kpiRevVal" class="nx-kpi-val">—</div>
+        <div class="nx-kpi-val-row">
+          <div id="kpiRevVal" class="nx-kpi-val">—</div>
+          <span class="nx-kpi-spark" data-spark="rev"></span>
+        </div>
+        <span class="nx-semaforo" data-semaforo="rev" data-status="good"></span>
         <div id="kpiRevValSub" class="nx-kpi-deltas"></div>
       </article>
       <article class="nx-kpi-card">
         <span class="nx-kpi-lbl">
-          <span>EBITDA Operativo ($)</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span data-i18n="kpi.ebitda">EBITDA Operativo ($)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         </span>
-        <div id="kpiEbitdaVal" class="nx-kpi-val">—</div>
+        <div class="nx-kpi-val-row">
+          <div id="kpiEbitdaVal" class="nx-kpi-val">—</div>
+          <span class="nx-kpi-spark" data-spark="ebitda"></span>
+        </div>
+        <span class="nx-semaforo" data-semaforo="ebitda" data-status="good"></span>
         <div id="kpiEbitdaValSub" class="nx-kpi-deltas"></div>
       </article>
       <article class="nx-kpi-card emerald">
         <span class="nx-kpi-lbl">
-          <span>Flujo de Caja Libre (FCF)</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+          <span data-i18n="kpi.fcf">Flujo de Caja Libre (FCF)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
         </span>
-        <div id="kpiFcfVal" class="nx-kpi-val">—</div>
+        <div class="nx-kpi-val-row">
+          <div id="kpiFcfVal" class="nx-kpi-val">—</div>
+          <span class="nx-kpi-spark" data-spark="fcf"></span>
+        </div>
+        <span class="nx-semaforo" data-semaforo="fcf" data-status="good"></span>
         <div id="kpiFcfValSub" class="nx-kpi-deltas"></div>
       </article>
       <article class="nx-kpi-card indigo">
         <span class="nx-kpi-lbl">
-          <span>Ejecución Presupuestaria (%)</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+          <span data-i18n="kpi.att">Cumplimiento Ppto (%)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
         </span>
-        <div id="kpiAttVal" class="nx-kpi-val">—</div>
+        <div class="nx-kpi-val-row">
+          <div id="kpiAttVal" class="nx-kpi-val">—</div>
+          <span class="nx-kpi-spark" data-spark="att"></span>
+        </div>
+        <span class="nx-semaforo" data-semaforo="att" data-status="good"></span>
         <div id="kpiAttValSub" class="nx-kpi-deltas"></div>
       </article>
       <article class="nx-kpi-card teal">
         <span class="nx-kpi-lbl">
-          <span>Volumen Transaccional (Q)</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          <span data-i18n="kpi.qty">Volumen Transacciones (Q)</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
         </span>
-        <div id="kpiQtyVal" class="nx-kpi-val">—</div>
+        <div class="nx-kpi-val-row">
+          <div id="kpiQtyVal" class="nx-kpi-val">—</div>
+          <span class="nx-kpi-spark" data-spark="qty"></span>
+        </div>
+        <span class="nx-semaforo" data-semaforo="qty" data-status="good"></span>
         <div id="kpiQtyValSub" class="nx-kpi-deltas"></div>
       </article>
       <article class="nx-kpi-card rose">
         <span class="nx-kpi-lbl">
-          <span>Control Estadístico Z-MAD</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span data-i18n="kpi.health">Control Estadístico Z-MAD</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </span>
-        <div id="kpiHealthVal" class="nx-kpi-val">—</div>
+        <div class="nx-kpi-val-row">
+          <div id="kpiHealthVal" class="nx-kpi-val">—</div>
+          <span class="nx-kpi-spark" data-spark="health"></span>
+        </div>
+        <span class="nx-semaforo" data-semaforo="health" data-status="good"></span>
         <div id="kpiHealthValSub" class="nx-kpi-deltas"></div>
       </article>
     </section>
 
+    <div id="emptyState" class="nx-empty-state" role="status">
+      <h2 class="nx-panel-title" data-i18n="empty.title">Sin registros para la combinación de filtros activa</h2>
+      <p class="nx-panel-sub" data-i18n="empty.sub">Ajusta el calendario fiscal, año, trimestre o filtros dimensionales para visualizar métricas.</p>
+      <button type="button" class="nx-btn nx-btn-gold" id="btnEmptyReset" data-i18n="btn.clearFilters">Limpiar Filtros</button>
+    </div>
+
     <!-- =======================================================================
          MÓDULO 1: RESUMEN EJECUTIVO Y FILTRADO BIDIRECCIONAL
          ======================================================================= -->
-    <section id="view-bi" class="nx-view active">
+    <section id="view-bi" class="nx-view active" role="tabpanel" aria-labelledby="tab-bi" data-view="bi">
+      <div class="nx-view-loading" aria-hidden="true"></div>
+      <div class="nx-error" data-error-for="bi" role="alert">
+        <span data-error-msg></span>
+        <button type="button" class="nx-btn" data-retry data-i18n="btn.retry">Reintentar</button>
+      </div>
+      <div class="nx-view-actions">
+        <button type="button" class="nx-btn" data-export-view="bi" data-export-fmt="csv" data-i18n="btn.exportViewCsv">Exportar Vista (CSV)</button>
+        <button type="button" class="nx-btn" data-export-view="bi" data-export-fmt="xlsx" data-i18n="btn.exportViewXlsx">Exportar Vista (XLSX)</button>
+      </div>
+      <div class="nx-insights" data-view="bi"></div>
       <div class="nx-grid-main-side">
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Evolución Mensual: Ingresos Netos, Presupuesto y EBITDA</h2>
-              <div class="nx-panel-sub">Serie mensual de 36 períodos recalculada ante cualquier selección dimensional</div>
+              <h2 class="nx-panel-title" data-i18n="bi.trendTitle">Evolución Mensual: Ingresos Netos, Presupuesto y EBITDA</h2>
+              <div class="nx-panel-sub" data-i18n="bi.trendSub">Serie mensual de 36 períodos recalculada ante cualquier selección dimensional</div>
             </div>
-            <span class="nx-badge">Serie Temporal (36M)</span>
+            <span class="nx-badge" data-i18n="bi.trendBadge">Serie Temporal (36M)</span>
           </div>
           <div id="cBiTrend" class="nx-plot"></div>
+          <div id="trendBrushSummary" class="nx-panel-sub" aria-live="polite"></div>
         </article>
 
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Ejecución y Margen EBITDA por Unidad de Negocio</h2>
-              <div class="nx-panel-sub">Filtro bidireccional por unidad operativa y comparación frente a presupuesto</div>
+              <h2 class="nx-panel-title" data-i18n="bi.unitsTitle">Ejecución y Margen EBITDA por Unidad de Negocio</h2>
+              <div class="nx-panel-sub" data-i18n="bi.unitsSub">Filtro bidireccional por unidad operativa y comparación frente a presupuesto</div>
             </div>
-            <span class="nx-badge">Selección Bidireccional</span>
+            <span class="nx-badge" data-i18n="bi.unitsBadge">Selección Bidireccional</span>
           </div>
           <div id="cBiUnits" class="nx-plot"></div>
         </article>
@@ -301,10 +379,10 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Distribución Regional de Ingresos (%)</h2>
-              <div class="nx-panel-sub">Participación porcentual sobre ingresos netos consolidados</div>
+              <h2 class="nx-panel-title" data-i18n="bi.regionsTitle">Distribución Regional de Ingresos (%)</h2>
+              <div class="nx-panel-sub" data-i18n="bi.regionsSub">Participación porcentual sobre ingresos netos consolidados</div>
             </div>
-            <span class="nx-badge">Filtro Regional</span>
+            <span class="nx-badge" data-i18n="bi.regionsBadge">Filtro Regional</span>
           </div>
           <div id="cBiRegions" class="nx-plot"></div>
         </article>
@@ -312,10 +390,10 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Matriz de Eficiencia: Cumplimiento Presupuestario vs. Margen EBITDA</h2>
-              <div class="nx-panel-sub">Relación cumplimiento presupuestario vs. margen EBITDA ponderada por ingresos</div>
+              <h2 class="nx-panel-title" data-i18n="bi.bubbleTitle">Matriz de Eficiencia: Cumplimiento Presupuestario vs. Margen EBITDA</h2>
+              <div class="nx-panel-sub" data-i18n="bi.bubbleSub">Relación cumplimiento presupuestario vs. margen EBITDA ponderada por ingresos</div>
             </div>
-            <span class="nx-badge">Cuadrantes de Rentabilidad</span>
+            <span class="nx-badge" data-i18n="bi.bubbleBadge">Cuadrantes de Rentabilidad</span>
           </div>
           <div id="cBiBubble" class="nx-plot"></div>
         </article>
@@ -324,32 +402,61 @@
       <article class="nx-panel">
         <div class="nx-panel-hdr">
           <div>
-            <h2 class="nx-panel-title">Matriz Analítica Multidimensional (Descomposición Precio-Volumen ΔQ / ΔP, EBITDA y FCF)</h2>
-            <div class="nx-panel-sub">Descomposición aditiva de variaciones por volumen (ΔQ) y precio medio (ΔP); ordenamiento por columna y selección por fila</div>
+            <h2 class="nx-panel-title" data-i18n="bi.tableTitle">Matriz Analítica Multidimensional (Descomposición Precio-Volumen ΔQ / ΔP, EBITDA y FCF)</h2>
+            <div class="nx-panel-sub" data-i18n="bi.tableSub">Descomposición aditiva de variaciones por volumen (ΔQ) y precio medio (ΔP); ordenamiento por columna y selección por fila</div>
           </div>
-          <span class="nx-badge">Ordenamiento y Desglose</span>
+          <span class="nx-badge" data-i18n="bi.tableBadge">Ordenamiento y Desglose</span>
         </div>
-        <div class="nx-table-wrap">
+        <div class="nx-table-wrap" tabindex="0">
           <table class="nx-table" id="tblBiUnits">
             <thead>
               <tr>
-                <th data-col="key">Unidad de Negocio</th>
-                <th data-col="qty">Volumen Q</th>
-                <th data-col="avgPrice">Tarifa $/Q</th>
-                <th data-col="revReal">Ingresos Reales</th>
-                <th data-col="revBudget">Presupuesto</th>
-                <th>Brecha ($)</th>
-                <th data-col="attainment">% Cumpl.</th>
-                <th>Efecto Vol (ΔQ)</th>
-                <th>Efecto Precio (ΔP)</th>
-                <th data-col="ebitdaReal">EBITDA ($)</th>
-                <th data-col="ebitdaMargin">Margen %</th>
-                <th data-col="fcfReal">Flujo Caja (FCF)</th>
-                <th>Mix %</th>
+                <th data-col="key" data-i18n="bi.thUnit">Unidad de Negocio</th>
+                <th data-col="qty" data-i18n="bi.thQty">Volumen Q</th>
+                <th data-col="avgPrice" data-i18n="bi.thPrice">Tarifa $/Q</th>
+                <th data-col="revReal" data-i18n="bi.thRevReal">Ingresos Reales</th>
+                <th data-col="revBudget" data-i18n="bi.thRevBgt">Presupuesto</th>
+                <th data-i18n="bi.thGap">Brecha ($)</th>
+                <th data-col="attainment" data-i18n="bi.thAtt">% Cumpl.</th>
+                <th data-i18n="bi.thDQ">Efecto Vol (ΔQ)</th>
+                <th data-i18n="bi.thDP">Efecto Precio (ΔP)</th>
+                <th data-col="ebitdaReal" data-i18n="bi.thEbitda">EBITDA ($)</th>
+                <th data-col="ebitdaMargin" data-i18n="bi.thMargin">Margen %</th>
+                <th data-col="fcfReal" data-i18n="bi.thFcf">Flujo Caja (FCF)</th>
+                <th data-i18n="bi.thMix">Mix %</th>
               </tr>
             </thead>
             <tbody id="tbBiUnits"></tbody>
             <tfoot id="tfBiUnits"></tfoot>
+          </table>
+        </div>
+      </article>
+
+      <article class="nx-panel">
+        <div class="nx-panel-hdr">
+          <div>
+            <h2 class="nx-panel-title" data-i18n="bi.compTitle">Comparativas Temporales (Mes, MoM, YoY, QTD, YTD, LTM vs Presupuesto y Forecast)</h2>
+            <div class="nx-panel-sub" data-i18n="bi.compSub">Ventanas acumuladas y móviles calculadas según el calendario activo</div>
+          </div>
+          <span id="compRefBadge" class="nx-badge">Corte Reciente</span>
+        </div>
+        <div class="nx-table-wrap" tabindex="0">
+          <table class="nx-table nx-table-sm" id="tblComparatives">
+            <thead>
+              <tr>
+                <th data-i18n="bi.compThMetric">Métrica</th>
+                <th data-i18n="bi.compThMonth">Mes</th>
+                <th>MoM %</th>
+                <th>YoY %</th>
+                <th>QTD</th>
+                <th>YTD</th>
+                <th>LTM</th>
+                <th data-i18n="bi.compThPptoYtd">Ppto YTD</th>
+                <th data-i18n="bi.compThFcYtd">Forecast YTD</th>
+                <th data-i18n="bi.compThRealPpto">Real vs Ppto</th>
+              </tr>
+            </thead>
+            <tbody id="tbComparatives"></tbody>
           </table>
         </div>
       </article>
@@ -358,15 +465,25 @@
     <!-- =======================================================================
          MÓDULO 2: ESTADO DE RESULTADOS (P&G 4 NIVELES) Y VARIACIONES
          ======================================================================= -->
-    <section id="view-pnl" class="nx-view">
+    <section id="view-pnl" class="nx-view" role="tabpanel" aria-labelledby="tab-pnl" data-view="pnl">
+      <div class="nx-view-loading" aria-hidden="true"></div>
+      <div class="nx-error" data-error-for="pnl" role="alert">
+        <span data-error-msg></span>
+        <button type="button" class="nx-btn" data-retry data-i18n="btn.retry">Reintentar</button>
+      </div>
+      <div class="nx-view-actions">
+        <button type="button" class="nx-btn" data-export-view="pnl" data-export-fmt="csv" data-i18n="btn.exportViewCsv">Exportar Vista (CSV)</button>
+        <button type="button" class="nx-btn" data-export-view="pnl" data-export-fmt="xlsx" data-i18n="btn.exportViewXlsx">Exportar Vista (XLSX)</button>
+      </div>
+      <div class="nx-insights" data-view="pnl"></div>
       <div class="nx-grid-2">
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Cascada Estructural de Rentabilidad (P&amp;G 4 Niveles &rarr; FCF)</h2>
-              <div class="nx-panel-sub">Conversión secuencial desde facturación bruta hasta utilidad bruta, EBITDA y flujo de caja libre</div>
+              <h2 class="nx-panel-title" data-i18n="pnl.wfTitle">Cascada Estructural de Rentabilidad (P&amp;G 4 Niveles &rarr; FCF)</h2>
+              <div class="nx-panel-sub" data-i18n="pnl.wfSub">Conversión secuencial desde facturación bruta hasta utilidad bruta, EBITDA y flujo de caja libre</div>
             </div>
-            <span class="nx-badge">Cascada Contable</span>
+            <span class="nx-badge" data-i18n="pnl.wfBadge">Cascada Contable</span>
           </div>
           <div id="cPnlWaterfall" class="nx-plot-tall"></div>
         </article>
@@ -374,10 +491,10 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Puente Explicativo de Variación de EBITDA (Presupuesto &rarr; Real)</h2>
-              <div class="nx-panel-sub">Descomposición monetaria exacta atribuible a volumen (ΔQ), tarifa (ΔP), COGS y gastos OPEX</div>
+              <h2 class="nx-panel-title" data-i18n="pnl.brTitle">Puente Explicativo de Variación de EBITDA (Presupuesto &rarr; Real)</h2>
+              <div class="nx-panel-sub" data-i18n="pnl.brSub">Descomposición monetaria exacta atribuible a volumen (ΔQ), tarifa (ΔP), COGS y gastos OPEX</div>
             </div>
-            <span class="nx-badge">Puente de Variaciones</span>
+            <span class="nx-badge" data-i18n="pnl.brBadge">Puente de Variaciones</span>
           </div>
           <div id="cPnlBridge" class="nx-plot-tall"></div>
         </article>
@@ -386,21 +503,32 @@
       <article class="nx-panel">
         <div class="nx-panel-hdr">
           <div>
-            <h2 class="nx-panel-title">Estado de Resultados Gerencial en Cuatro Niveles (Análisis Vertical y Horizontal)</h2>
-            <div class="nx-panel-sub">Consolidación presupuestaria sincronizada con los filtros de ejercicio, trimestre, unidad, región y segmento</div>
+            <h2 class="nx-panel-title" data-i18n="pnl.pvmTitle">Cascada PVM de Ingresos en 3 Factores (Volumen ΔQ, Mix y Tarifa ΔP)</h2>
+            <div class="nx-panel-sub" data-i18n="pnl.pvmSub">Identidad aditiva exacta entre Presupuesto de Ingresos e Ingresos Reales</div>
           </div>
-          <span class="nx-badge">Control Presupuestario</span>
+          <span class="nx-badge" data-i18n="pnl.pvmBadge">Descomposición PVM</span>
         </div>
-        <div class="nx-table-wrap">
+        <div id="cPnlPvm" class="nx-plot"></div>
+      </article>
+
+      <article class="nx-panel">
+        <div class="nx-panel-hdr">
+          <div>
+            <h2 class="nx-panel-title" data-i18n="pnl.tbTitle">Estado de Resultados Gerencial en Cuatro Niveles (Análisis Vertical y Horizontal)</h2>
+            <div class="nx-panel-sub" data-i18n="pnl.tbSub">Consolidación presupuestaria sincronizada con los filtros de ejercicio, trimestre, unidad, región y segmento</div>
+          </div>
+          <span class="nx-badge" data-i18n="pnl.tbBadge">Control Presupuestario</span>
+        </div>
+        <div class="nx-table-wrap" tabindex="0">
           <table class="nx-table">
             <thead>
               <tr>
-                <th>Rubro / Nivel del Estado de Resultados (P&amp;G)</th>
-                <th>Ejecución Real ($)</th>
-                <th>Análisis Vertical (%)</th>
-                <th>Presupuesto ($)</th>
-                <th>Variación Absoluta ($)</th>
-                <th>Variación Relativa (%)</th>
+                <th data-i18n="pnl.thItem">Rubro / Nivel del Estado de Resultados (P&amp;G)</th>
+                <th data-i18n="pnl.thReal">Ejecución Real ($)</th>
+                <th data-i18n="pnl.thVert">Análisis Vertical (%)</th>
+                <th data-i18n="pnl.thBgt">Presupuesto ($)</th>
+                <th data-i18n="pnl.thDiffAbs">Variación Absoluta ($)</th>
+                <th data-i18n="pnl.thDiffRel">Variación Relativa (%)</th>
               </tr>
             </thead>
             <tbody id="tbPnl4Levels"></tbody>
@@ -412,33 +540,51 @@
     <!-- =======================================================================
          MÓDULO 3: MODELOS DE PRONÓSTICO, CORRELACIÓN Y REGRESIÓN MCO
          ======================================================================= -->
-    <section id="view-analytics" class="nx-view">
+    <section id="view-analytics" class="nx-view" role="tabpanel" aria-labelledby="tab-analytics" data-view="analytics">
+      <div class="nx-view-loading" aria-hidden="true"></div>
+      <div class="nx-error" data-error-for="analytics" role="alert">
+        <span data-error-msg></span>
+        <button type="button" class="nx-btn" data-retry data-i18n="btn.retry">Reintentar</button>
+      </div>
+      <div class="nx-view-actions">
+        <button type="button" class="nx-btn" data-export-view="analytics" data-export-fmt="csv" data-i18n="btn.exportViewCsv">Exportar Vista (CSV)</button>
+        <button type="button" class="nx-btn" data-export-view="analytics" data-export-fmt="xlsx" data-i18n="btn.exportViewXlsx">Exportar Vista (XLSX)</button>
+      </div>
+      <div class="nx-insights" data-view="analytics"></div>
       <article class="nx-panel">
         <div class="nx-panel-hdr">
           <div>
-            <h2 class="nx-panel-title">Suavizamiento Estacional Holt-Winters, Intervalos de Confianza y Anomalías Z-MAD</h2>
-            <div class="nx-panel-sub" id="labModelStats">Estimando estadísticos de ajuste dentro de muestra y proyección...</div>
+            <h2 class="nx-panel-title" data-i18n="an.fcTitle">Suavizamiento Estacional Holt-Winters, Intervalos Bootstrap y Anomalías</h2>
+            <div class="nx-panel-sub" id="labModelStats">Optimizando parámetros (α, β, γ) y bootstrap de residuos...</div>
           </div>
           <div style="display:flex;gap:0.55rem;flex-wrap:wrap;align-items:flex-end;">
             <div class="nx-field">
-              <label class="nx-label" for="labMetric">Variable Objetivo</label>
+              <label class="nx-label" for="labMetric" data-i18n="an.metric">Variable Objetivo</label>
               <select id="labMetric" class="nx-select">
-                <option value="revReal">Ingresos Netos ($)</option>
-                <option value="ebitdaReal">EBITDA Operativo ($)</option>
-                <option value="fcfReal">Flujo de Caja Libre ($)</option>
-                <option value="qty">Volumen Físico (Q)</option>
+                <option value="revReal" data-i18n="an.mRev">Ingresos Netos ($)</option>
+                <option value="ebitdaReal" data-i18n="an.mEbitda">EBITDA Operativo ($)</option>
+                <option value="fcfReal" data-i18n="an.mFcf">Flujo de Caja Libre ($)</option>
+                <option value="qty" data-i18n="an.mQty">Volumen Físico (Q)</option>
               </select>
             </div>
             <div class="nx-field">
-              <label class="nx-label" for="labHorizon">Horizonte</label>
+              <label class="nx-label" for="labModel" data-i18n="an.model">Modelo HW</label>
+              <select id="labModel" class="nx-select">
+                <option value="auto" selected data-i18n="an.modAuto">Auto (Mín. AIC)</option>
+                <option value="add" data-i18n="an.modAdd">Aditivo</option>
+                <option value="mul" data-i18n="an.modMul">Multiplicativo</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="labHorizon" data-i18n="an.horizon">Horizonte</label>
               <select id="labHorizon" class="nx-select">
-                <option value="6">+6 Meses</option>
-                <option value="12" selected>+12 Meses</option>
-                <option value="18">+18 Meses</option>
+                <option value="6" data-i18n="an.h6">+6 Meses</option>
+                <option value="12" selected data-i18n="an.h12">+12 Meses</option>
+                <option value="18" data-i18n="an.h18">+18 Meses</option>
               </select>
             </div>
             <div class="nx-field">
-              <label class="nx-label" for="labCi">Banda IC</label>
+              <label class="nx-label" for="labCi" data-i18n="an.ciBand">Banda IC</label>
               <select id="labCi" class="nx-select">
                 <option value="0.80">IC 80%</option>
                 <option value="0.90">IC 90%</option>
@@ -446,12 +592,16 @@
               </select>
             </div>
             <div class="nx-field">
-              <label class="nx-label" for="labZThresh">Umbral Z-MAD</label>
+              <label class="nx-label" for="labZThresh" data-i18n="an.zThresh">Umbral Z-MAD</label>
               <select id="labZThresh" class="nx-select">
-                <option value="1.8">Estricto (1.8σ)</option>
-                <option value="2.1" selected>Estándar (2.1σ)</option>
-                <option value="2.8">Extremo (2.8σ)</option>
+                <option value="1.8" data-i18n="an.zStrict">Estricto (1.8σ)</option>
+                <option value="2.1" data-i18n="an.zSens">Sensible (2.1σ)</option>
+                <option value="3.0" selected data-i18n="an.zStd">Estándar (3.0σ)</option>
               </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="inpBootSeed" data-i18n="an.bootSeed">Semilla Boot</label>
+              <input type="number" id="inpBootSeed" class="nx-input" style="width:105px;" min="1" max="2147483647" value="20261211" />
             </div>
           </div>
         </div>
@@ -462,10 +612,49 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Matriz de Correlación de Pearson (6 Variables Críticas)</h2>
-              <div class="nx-panel-sub">Coeficientes de correlación lineal muestral entre volumen, tarifa, descuentos, marketing, ingresos y EBITDA</div>
+              <h2 class="nx-panel-title" data-i18n="an.decompTitle">Descomposición Clásica (Tendencia MA 2×12, Estacionalidad y Residuo)</h2>
+              <div class="nx-panel-sub" data-i18n="an.decompSub">Extracción determinista sobre la serie activa</div>
             </div>
-            <span class="nx-badge">Correlación Multivariante</span>
+            <span class="nx-badge" data-i18n="an.decompBadge">Descomposición</span>
+          </div>
+          <div id="cLabDecomp" class="nx-plot-tall"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title" data-i18n="an.btTitle">Backtest de Origen Móvil y Anomalías Multi-Método</h2>
+              <div class="nx-panel-sub" data-i18n="an.btSub">Comparativa contra baselines (Naive, Seasonal Naive, MA3) y Z-MAD / IQR / GESD</div>
+            </div>
+            <span class="nx-badge" data-i18n="an.btBadge">Validación OOS</span>
+          </div>
+          <div class="nx-table-wrap" tabindex="0">
+            <table class="nx-table nx-table-sm">
+              <thead>
+                <tr><th data-i18n="an.thModel">Modelo</th><th>MAPE</th><th>sMAPE</th><th>MASE</th></tr>
+              </thead>
+              <tbody id="tbBacktest"></tbody>
+            </table>
+          </div>
+          <div class="nx-table-wrap" tabindex="0" style="margin-top:0.75rem;">
+            <table class="nx-table nx-table-sm">
+              <thead>
+                <tr><th data-i18n="an.thMonth">Mes</th><th data-i18n="an.thResid">Residuo</th><th>Z-MAD</th><th>IQR</th><th>GESD</th><th data-i18n="an.thDriver">Driver Principal</th></tr>
+              </thead>
+              <tbody id="tbAnomalies"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title" data-i18n="an.corrTitle">Matriz de Correlación de Pearson (con Significancia)</h2>
+              <div class="nx-panel-sub" data-i18n="an.corrSub">Coeficientes muestrales con niveles * p&lt;0.10, ** p&lt;0.05, *** p&lt;0.01</div>
+            </div>
+            <span class="nx-badge" data-i18n="an.corrBadge">Correlación Multivariante</span>
           </div>
           <div id="cLabCorr" class="nx-plot"></div>
         </article>
@@ -473,12 +662,49 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Regresión Lineal MCO: Apalancamiento Operativo (Ingresos &rarr; EBITDA)</h2>
+              <h2 class="nx-panel-title" data-i18n="an.olsTitle">Regresión MCO y Diagnóstico de Supuestos</h2>
               <div class="nx-panel-sub" id="labOlsFormula">Estimación por Mínimos Cuadrados Ordinarios sobre la selección activa</div>
             </div>
-            <span class="nx-badge">Regresión MCO</span>
+            <div class="nx-field">
+              <label class="nx-label" for="selRegModel" data-i18n="an.regSpec">Especificación MCO</label>
+              <select id="selRegModel" class="nx-select">
+                <option value="simple" selected data-i18n="an.regSimple">EBITDA ~ Ingresos</option>
+                <option value="multi" data-i18n="an.regMulti">EBITDA ~ Q + Tarifa + Mkt</option>
+              </select>
+            </div>
           </div>
           <div id="cLabReg" class="nx-plot"></div>
+        </article>
+      </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title" data-i18n="an.residTitle">Residuos MCO vs. Valores Ajustados</h2>
+              <div class="nx-panel-sub" data-i18n="an.residSub">Inspección visual de heterocedasticidad y no linealidad</div>
+            </div>
+            <span class="nx-badge" data-i18n="an.residBadge">Homocedasticidad</span>
+          </div>
+          <div id="cLabResid" class="nx-plot"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title" data-i18n="an.qqTitle">Gráfico Q-Q Normal de Residuos y Coeficientes MCO</h2>
+              <div class="nx-panel-sub" data-i18n="an.qqSub">Normalidad de residuos, errores estándar, p-valores y advertencias automáticas</div>
+            </div>
+            <span class="nx-badge" data-i18n="an.qqBadge">Normalidad y Supuestos</span>
+          </div>
+          <div id="cLabQq" class="nx-plot"></div>
+          <ul id="labOlsWarnings" class="nx-warn-list"></ul>
+          <div class="nx-table-wrap" tabindex="0" style="margin-top:0.55rem;">
+            <table class="nx-table nx-table-sm">
+              <thead><tr><th data-i18n="an.thParam">Parámetro</th><th>β</th><th>EE</th><th>t</th><th data-i18n="an.thPval">p-valor</th></tr></thead>
+              <tbody id="tbOlsCoefs"></tbody>
+            </table>
+          </div>
         </article>
       </div>
     </section>
@@ -486,30 +712,40 @@
     <!-- =======================================================================
          MÓDULO 4: ANÁLISIS DE SENSIBILIDAD, TORNADO Y SIMULACIÓN MONTE CARLO
          ======================================================================= -->
-    <section id="view-whatif" class="nx-view">
-      <div class="nx-kpi-grid" style="grid-template-columns:repeat(5, 1fr);">
+    <section id="view-whatif" class="nx-view" role="tabpanel" aria-labelledby="tab-whatif" data-view="whatif">
+      <div class="nx-view-loading" aria-hidden="true"></div>
+      <div class="nx-error" data-error-for="whatif" role="alert">
+        <span data-error-msg></span>
+        <button type="button" class="nx-btn" data-retry data-i18n="btn.retry">Reintentar</button>
+      </div>
+      <div class="nx-view-actions">
+        <button type="button" class="nx-btn" data-export-view="whatif" data-export-fmt="csv" data-i18n="btn.exportViewCsv">Exportar Vista (CSV)</button>
+        <button type="button" class="nx-btn" data-export-view="whatif" data-export-fmt="xlsx" data-i18n="btn.exportViewXlsx">Exportar Vista (XLSX)</button>
+      </div>
+      <div class="nx-insights" data-view="whatif"></div>
+      <div class="nx-kpi-grid nx-kpi-grid-5">
         <article class="nx-kpi-card sky">
-          <span class="nx-kpi-lbl">Ingresos Simulados</span>
+          <span class="nx-kpi-lbl" data-i18n="wi.kpiRev">Ingresos Simulados</span>
           <div id="simKpiRev" class="nx-kpi-val">—</div>
           <div id="simKpiRevSub" class="nx-kpi-deltas"></div>
         </article>
         <article class="nx-kpi-card">
-          <span class="nx-kpi-lbl">EBITDA Simulado</span>
+          <span class="nx-kpi-lbl" data-i18n="wi.kpiEbitda">EBITDA Simulado</span>
           <div id="simKpiEbitda" class="nx-kpi-val">—</div>
           <div id="simKpiEbitdaSub" class="nx-kpi-deltas"></div>
         </article>
         <article class="nx-kpi-card emerald">
-          <span class="nx-kpi-lbl">VAN Operativo Anualizado (5 Años)</span>
+          <span class="nx-kpi-lbl" data-i18n="wi.kpiNpv">VAN Operativo Anualizado (5 Años)</span>
           <div id="simKpiNpv" class="nx-kpi-val">—</div>
           <div id="simKpiNpvSub" class="nx-kpi-deltas"></div>
         </article>
         <article class="nx-kpi-card rose">
-          <span class="nx-kpi-lbl">EBITDA en Riesgo (VaR 95%)</span>
+          <span class="nx-kpi-lbl" data-i18n="wi.kpiVar">EBITDA en Riesgo (VaR 95%)</span>
           <div id="simKpiVar" class="nx-kpi-val">—</div>
           <div id="simKpiVarSub" class="nx-kpi-deltas"></div>
         </article>
         <article class="nx-kpi-card indigo">
-          <span class="nx-kpi-lbl">Prob. Superar Presupuesto</span>
+          <span class="nx-kpi-lbl" data-i18n="wi.kpiProb">Prob. Superar Presupuesto</span>
           <div id="simKpiProb" class="nx-kpi-val">—</div>
           <div id="simKpiProbSub" class="nx-kpi-deltas"></div>
         </article>
@@ -519,55 +755,118 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Parámetros de Sensibilidad Operativa y Financiera</h2>
-              <div class="nx-panel-sub">Ajuste paramétrico de choques determinísticos e inferencia estocástica sobre flujos</div>
+              <h2 class="nx-panel-title" data-i18n="wi.paramsTitle">Parámetros de Sensibilidad Operativa y Financiera</h2>
+              <div class="nx-panel-sub" data-i18n="wi.paramsSub">Ajuste paramétrico de choques determinísticos e inferencia estocástica sobre flujos</div>
             </div>
           </div>
 
           <div class="nx-preset-row">
             <button type="button" class="nx-btn" id="preBase">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-              <span>Caso Base</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+              <span data-i18n="wi.preBase">Caso Base</span>
             </button>
             <button type="button" class="nx-btn nx-btn-gold" id="preBull">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-              <span>Expansión Comercial</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+              <span data-i18n="wi.preBull">Expansión Comercial</span>
             </button>
             <button type="button" class="nx-btn" id="preStress">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-              <span>Tensión de Costos</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span data-i18n="wi.preStress">Tensión de Costos</span>
             </button>
             <button type="button" class="nx-btn" id="preLean">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              <span>Optimización OPEX</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span data-i18n="wi.preLean">Optimización OPEX</span>
             </button>
           </div>
 
           <div class="nx-slider-list">
             <div class="nx-slider-item">
-              <div class="nx-slider-top"><span>Choque Exógeno de Volumen (ΔQ %)</span><span id="lblDQ" class="nx-slider-val">0.0%</span></div>
+              <div class="nx-slider-top"><label for="slDQ" data-i18n="wi.slDQ">Choque Exógeno de Volumen (ΔQ %)</label><span id="lblDQ" class="nx-slider-val">0.0%</span></div>
               <input type="range" id="slDQ" class="nx-range" min="-30" max="40" step="0.5" value="0" />
             </div>
             <div class="nx-slider-item">
-              <div class="nx-slider-top"><span>Ajuste de Precio / Tarifa Unitaria (ΔP %)</span><span id="lblDP" class="nx-slider-val">0.0%</span></div>
+              <div class="nx-slider-top"><label for="slDP" data-i18n="wi.slDP">Ajuste de Precio / Tarifa Unitaria (ΔP %)</label><span id="lblDP" class="nx-slider-val">0.0%</span></div>
               <input type="range" id="slDP" class="nx-range" min="-20" max="30" step="0.5" value="0" />
             </div>
             <div class="nx-slider-item">
-              <div class="nx-slider-top"><span>Elasticidad Precio-Demanda (ε)</span><span id="lblElast" class="nx-slider-val">-0.65</span></div>
+              <div class="nx-slider-top"><label for="slElast" data-i18n="wi.slElast">Elasticidad Precio-Demanda (ε)</label><span id="lblElast" class="nx-slider-val">-0.65</span></div>
               <input type="range" id="slElast" class="nx-range" min="-1.8" max="0" step="0.05" value="-0.65" />
             </div>
             <div class="nx-slider-item">
-              <div class="nx-slider-top"><span>Variación Costo Unitario COGS (%)</span><span id="lblDCogs" class="nx-slider-val">0.0%</span></div>
+              <div class="nx-slider-top"><label for="slDCogs" data-i18n="wi.slDCogs">Variación Costo Unitario COGS (%)</label><span id="lblDCogs" class="nx-slider-val">0.0%</span></div>
               <input type="range" id="slDCogs" class="nx-range" min="-20" max="25" step="0.5" value="0" />
             </div>
             <div class="nx-slider-item">
-              <div class="nx-slider-top"><span>Variación Gastos Operativos OPEX (%)</span><span id="lblDOpex" class="nx-slider-val">0.0%</span></div>
+              <div class="nx-slider-top"><label for="slDOpex" data-i18n="wi.slDOpex">Variación Gastos Operativos OPEX (%)</label><span id="lblDOpex" class="nx-slider-val">0.0%</span></div>
               <input type="range" id="slDOpex" class="nx-range" min="-25" max="25" step="0.5" value="0" />
             </div>
             <div class="nx-slider-item">
-              <div class="nx-slider-top"><span>Costo de Capital WACC (%)</span><span id="lblWacc" class="nx-slider-val">7.5%</span></div>
+              <div class="nx-slider-top"><label for="slWacc" data-i18n="wi.slWacc">Costo de Capital WACC (%)</label><span id="lblWacc" class="nx-slider-val">7.5%</span></div>
               <input type="range" id="slWacc" class="nx-range" min="5" max="22" step="0.5" value="7.5" />
             </div>
+          </div>
+
+          <div class="nx-mc-controls">
+            <div class="nx-field">
+              <label class="nx-label" for="selMcIter" data-i18n="wi.mcIter">Iteraciones Monte Carlo</label>
+              <select id="selMcIter" class="nx-select">
+                <option value="2000" selected data-i18n="wi.mcIter2k">2,000 iteraciones</option>
+                <option value="10000" data-i18n="wi.mcIter10k">10,000 iteraciones</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="inpMcSeed" data-i18n="wi.mcSeed">Semilla Monte Carlo</label>
+              <input type="number" id="inpMcSeed" class="nx-input" min="1" max="2147483647" value="987654" aria-label="Semilla determinista de Monte Carlo" />
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="selMcDist" data-i18n="wi.mcDist">Distribución Marginal</label>
+              <select id="selMcDist" class="nx-select">
+                <option value="truncnorm" selected data-i18n="wi.distTrunc">Normal Truncada (±3σ)</option>
+                <option value="lognorm" data-i18n="wi.distLog">Lognormal</option>
+                <option value="triangular" data-i18n="wi.distTri">Triangular Simétrica</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="selMcSampling" data-i18n="wi.mcSampling">Muestreo</label>
+              <select id="selMcSampling" class="nx-select">
+                <option value="mc" selected data-i18n="wi.smpMc">Monte Carlo Clásico</option>
+                <option value="lhs" data-i18n="wi.smpLhs">Latin Hypercube (LHS)</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="selMcCorr" data-i18n="wi.mcCorr">Cópula / Correlación</label>
+              <select id="selMcCorr" class="nx-select">
+                <option value="base" selected data-i18n="wi.corrBase">Base Macro (Correlada)</option>
+                <option value="indep" data-i18n="wi.corrIndep">Independiente (I)</option>
+                <option value="stress" data-i18n="wi.corrStress">Estrés / Estanflación</option>
+              </select>
+            </div>
+            <div id="mcConvStatus" class="nx-mc-status">Convergencia: calculando...</div>
+            <progress id="mcProgress" max="100" value="100" aria-label="Progreso de simulación Monte Carlo"></progress>
+            <div id="mcStatus" class="nx-mc-status">2,000 iteraciones · semilla 987654</div>
+          </div>
+
+          <div class="nx-dcf-inputs">
+            <div class="nx-field"><label class="nx-label" for="inpTax" data-i18n="wi.tax">Tasa Imp. (%)</label><input type="number" id="inpTax" class="nx-input" step="0.5" value="24" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpCapex" data-i18n="wi.capex">CAPEX (% Ing.)</label><input type="number" id="inpCapex" class="nx-input" step="0.1" value="2.6" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpDa" data-i18n="wi.da">D&amp;A (% Ing.)</label><input type="number" id="inpDa" class="nx-input" step="0.1" value="2.2" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpG5" data-i18n="wi.g5">Crec. 5A (%)</label><input type="number" id="inpG5" class="nx-input" step="0.5" value="4" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpGTerm" data-i18n="wi.gTerm">g∞ Terminal (%)</label><input type="number" id="inpGTerm" class="nx-input" step="0.25" value="2" /></div>
+          </div>
+          <div id="beSummary" class="nx-summary-strip"></div>
+
+          <div class="nx-scenario-save">
+            <input type="text" id="inpScenarioName" class="nx-input" placeholder="Nombre escenario (ej. Base Q4)..." data-i18n-attr="placeholder:wi.scenNamePh;aria-label:wi.scenNamePh" maxlength="60" />
+            <button type="button" class="nx-btn nx-btn-gold" id="btnSaveScenario" data-i18n="wi.saveScenBtn">Guardar Escenario</button>
+            <button type="button" class="nx-btn" id="btnExportScenario" data-i18n="wi.exportScenBtn">Exportar JSON</button>
+            <button type="button" class="nx-btn" id="btnImportScenario" data-i18n="wi.importScenBtn">Importar JSON</button>
+            <input type="file" id="inpImportScenario" accept=".json,application/json" hidden />
+          </div>
+          <div class="nx-table-wrap" tabindex="0" style="margin-top:0.55rem;">
+            <table class="nx-table nx-table-sm">
+              <thead><tr><th data-i18n="wi.thScen">Escenario</th><th>EBITDA</th><th data-i18n="wi.thEvDcf">EV DCF</th><th data-i18n="wi.thProbBeat">P(&gt;Ppto)</th><th data-i18n="wi.thVar95">VaR 95%</th><th data-i18n="wi.actionsCol">Acciones</th></tr></thead>
+              <tbody id="tbScenarios"></tbody>
+            </table>
           </div>
         </article>
 
@@ -575,10 +874,10 @@
           <article class="nx-panel">
             <div class="nx-panel-hdr">
               <div>
-                <h2 class="nx-panel-title">Diagrama Tornado de Sensibilidad (&plusmn;10% sobre EBITDA)</h2>
-                <div class="nx-panel-sub">Ordenamiento marginal de sensibilidad operativa considerando elasticidad precio-demanda</div>
+                <h2 class="nx-panel-title" data-i18n="wi.torTitle">Diagrama Tornado de Sensibilidad (&plusmn;10% sobre EBITDA)</h2>
+                <div class="nx-panel-sub" data-i18n="wi.torSub">Elasticidad constante precio-demanda aplicada a cada palanca</div>
               </div>
-              <span class="nx-badge">Sensibilidad Marginal</span>
+              <span class="nx-badge" data-i18n="wi.torBadge">Sensibilidad Marginal</span>
             </div>
             <div id="cSimTornado" class="nx-plot"></div>
           </article>
@@ -586,30 +885,105 @@
           <article class="nx-panel">
             <div class="nx-panel-hdr">
               <div>
-                <h2 class="nx-panel-title">Simulación Estocástica de Monte Carlo (2,000 Iteraciones)</h2>
-                <div class="nx-panel-sub">Distribución empírica de EBITDA con umbrales VaR 95%, Expected Shortfall (CVaR), Mediana P50 y P90</div>
+                <h2 class="nx-panel-title" data-i18n="wi.mcTitle">Distribución Empírica de Monte Carlo (Histograma con P5/P10/P50/P90)</h2>
+                <div class="nx-panel-sub" data-i18n="wi.mcSub">Riesgo de déficit VaR 95%, Expected Shortfall (CVaR) y percentiles P10/P50/P90</div>
               </div>
-              <span class="nx-badge">2,000 Iteraciones</span>
+              <span id="mcBadge" class="nx-badge">2,000 Iteraciones</span>
             </div>
             <div id="cSimMonteCarlo" class="nx-plot"></div>
           </article>
         </div>
       </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title" data-i18n="wi.cdfTitle">Curva FDA Acumulada (CDF) de EBITDA</h2><div class="nx-panel-sub" data-i18n="wi.cdfSub">Percentiles P10/P50/P90 frente al presupuesto consolidado</div></div>
+            <span class="nx-badge" data-i18n="wi.cdfBadge">CDF Empírica</span>
+          </div>
+          <div id="cSimCdf" class="nx-plot"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title" data-i18n="wi.convTitle">Diagnóstico de Convergencia Monte Carlo vs. N</h2><div class="nx-panel-sub" data-i18n="wi.convSub">Estabilidad de la media esperada y semiancho IC 95% (&lt;0.5%)</div></div>
+            <span class="nx-badge" data-i18n="wi.convBadge">Convergencia</span>
+          </div>
+          <div id="cSimConv" class="nx-plot"></div>
+        </article>
+      </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title" data-i18n="wi.spTitle">Gráfico Araña (Spider) de Sensibilidad (±20%)</h2><div class="nx-panel-sub" data-i18n="wi.spSub">Trayectoria no lineal de EBITDA por variación de cada palanca</div></div>
+            <span class="nx-badge" data-i18n="wi.spBadge">Spider ±20%</span>
+          </div>
+          <div id="cSimSpider" class="nx-plot"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title" data-i18n="wi.htTitle">Mapa de Calor Bidimensional (Δ Precio × Δ Volumen)</h2><div class="nx-panel-sub" data-i18n="wi.htSub">Matriz 9×9 de EBITDA bajo elasticidad constante</div></div>
+            <span class="nx-badge" data-i18n="wi.htBadge">Sensibilidad 2-Vías</span>
+          </div>
+          <div id="cSimHeat" class="nx-plot"></div>
+        </article>
+      </div>
+
+      <article class="nx-panel">
+        <div class="nx-panel-hdr">
+          <div><h2 class="nx-panel-title" data-i18n="wi.dcfTitle">Valoración por Flujos Descontados (DCF 5 Años + Valor Terminal Gordon)</h2><div class="nx-panel-sub" data-i18n="wi.dcfSub">Proyección anualizada con ΔNWC vinculada al CCC efectivo</div></div>
+          <div id="dcfSummary" class="nx-summary-inline"></div>
+        </div>
+        <div class="nx-table-wrap" tabindex="0">
+          <table class="nx-table nx-table-sm">
+            <thead><tr><th data-i18n="dcf.thYear">Año</th><th data-i18n="dcf.thRev">Ingresos</th><th data-i18n="dcf.thEbitda">EBITDA</th><th>NOPAT</th><th>ΔNWC</th><th>FCF</th><th data-i18n="dcf.thPv">VP (FCF)</th></tr></thead>
+            <tbody id="tbDcf"></tbody>
+          </table>
+        </div>
+      </article>
     </section>
 
     <!-- =======================================================================
          MÓDULO 5: TABLA DINÁMICA Y CARGA LOCAL DE CSV / JSON
          ======================================================================= -->
-    <section id="view-explorer" class="nx-view">
+    <section id="view-explorer" class="nx-view" role="tabpanel" aria-labelledby="tab-explorer" data-view="explorer">
+      <div class="nx-view-loading" aria-hidden="true"></div>
+      <div class="nx-error" data-error-for="explorer" role="alert">
+        <span data-error-msg></span>
+        <button type="button" class="nx-btn" data-retry data-i18n="btn.retry">Reintentar</button>
+      </div>
+      <div class="nx-view-actions">
+        <button type="button" class="nx-btn" data-export-view="explorer" data-export-fmt="csv" data-i18n="btn.exportViewCsv">Exportar Vista (CSV)</button>
+        <button type="button" class="nx-btn" data-export-view="explorer" data-export-fmt="xlsx" data-i18n="btn.exportViewXlsx">Exportar Vista (XLSX)</button>
+      </div>
+      <div class="nx-insights" data-view="explorer"></div>
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title" data-i18n="ex.wcTitle">Capital de Trabajo y Ciclo de Conversión de Caja (CCC)</h2><div class="nx-panel-sub" data-i18n="ex.wcSub">Días promedio calculados sobre balances mensuales de CxC, Inventario y CxP</div></div>
+            <span class="nx-badge" data-i18n="ex.wcBadge">Liquidez</span>
+          </div>
+          <div id="wcPanel" class="nx-stats-grid"></div>
+        </article>
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title" data-i18n="ex.dpTitle">Descomposición DuPont del ROE (3 Factores)</h2><div class="nx-panel-sub" data-i18n="ex.dpSub">Margen Neto × Rotación de Activos × Apalancamiento Patrimonial</div></div>
+            <span class="nx-badge" data-i18n="ex.dpBadge">Rentabilidad ROE</span>
+          </div>
+          <div id="dupontPanel" class="nx-stats-grid"></div>
+        </article>
+      </div>
       <article class="nx-panel">
         <div class="nx-panel-hdr">
           <div>
-            <h2 class="nx-panel-title">Importación Local de Archivos CSV / JSON (Procesamiento en Memoria Cliente)</h2>
-            <div class="nx-panel-sub">Ejecución íntegra en el navegador sin transmisión ni almacenamiento en servidores externos</div>
+            <h2 class="nx-panel-title" data-i18n="ex.impTitle">Importación Local de Archivos CSV / JSON (Procesamiento en Memoria Cliente)</h2>
+            <div class="nx-panel-sub" data-i18n="ex.impSub">Ejecución íntegra en el navegador sin transmisión ni almacenamiento en servidores externos</div>
           </div>
           <button type="button" class="nx-btn nx-btn-gold" id="btnDownloadTemplate">
-            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>Descargar Plantilla CSV</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span data-i18n="ex.template">Descargar Plantilla CSV</span>
           </button>
         </div>
 
@@ -617,58 +991,61 @@
           <div class="nx-dropzone-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           </div>
-          <div style="font-weight:800;font-size:0.93rem;color:var(--text-primary);">Seleccione o arrastre un archivo <code>.csv</code> o <code>.json</code> local para modelar sus propios registros</div>
-          <div style="font-size:0.76rem;color:var(--text-muted);margin-top:0.25rem;">Identificación automática de columnas de período, categoría, región, ingresos, presupuesto, costos y volumen</div>
+          <div style="font-weight:800;font-size:0.93rem;color:var(--text-primary);" data-i18n="ex.dzTitle">Seleccione o arrastre un archivo .csv o .json local para modelar sus propios registros</div>
+          <div style="font-size:0.76rem;color:var(--text-muted);margin-top:0.25rem;" data-i18n="ex.dzSub">Identificación automática de columnas de período, categoría, región, ingresos, presupuesto, costos y volumen</div>
           <input type="file" id="csvFileInput" accept=".csv,.txt,.json" style="display:none;" />
         </div>
 
         <div id="csvMapperBox" class="nx-mapper-grid" style="display:none;"></div>
+        <div id="importReport" class="nx-import-report" style="display:none;"></div>
       </article>
 
       <article class="nx-panel">
         <div class="nx-panel-hdr">
           <div>
-            <h2 class="nx-panel-title">Tabla Dinámica Multidimensional (Concentración Pareto 80/20)</h2>
-            <div class="nx-panel-sub">Agrupación multidimensional y curva de concentración acumulada de Pareto (80/20)</div>
+            <h2 class="nx-panel-title" data-i18n="ex.pivTitle">Tabla Dinámica Multidimensional (Concentración Pareto 80/20)</h2>
+            <div class="nx-panel-sub" data-i18n="ex.pivSub">Haz clic en cualquier fila para profundizar en la jerarquía o inspeccionar registros subyacentes</div>
           </div>
           <div style="display:flex;gap:0.55rem;flex-wrap:wrap;align-items:flex-end;">
             <div class="nx-field">
-              <label class="nx-label" for="pivGroupBy">Agrupar Filas Por</label>
+              <label class="nx-label" for="pivGroupBy" data-i18n="ex.pivGroup">Agrupar Filas Por</label>
               <select id="pivGroupBy" class="nx-select">
-                <option value="unit">Unidad de Negocio</option>
-                <option value="region">Región Geográfica</option>
-                <option value="segment">Segmento Comercial</option>
-                <option value="year">Ejercicio Fiscal</option>
-                <option value="quarter">Trimestre</option>
-                <option value="ym">Período Mensual (YYYY-MM)</option>
+                <option value="unit" data-i18n="ex.grpUnit">Unidad de Negocio</option>
+                <option value="region" data-i18n="ex.grpRegion">Región Geográfica</option>
+                <option value="segment" data-i18n="ex.grpSegment">Segmento Comercial</option>
+                <option value="year" data-i18n="ex.grpYear">Ejercicio Fiscal</option>
+                <option value="quarter" data-i18n="ex.grpQuarter">Trimestre</option>
+                <option value="ym" data-i18n="ex.grpYm">Período Mensual (YYYY-MM)</option>
               </select>
             </div>
             <div class="nx-field">
-              <label class="nx-label" for="pivSearch">Filtrar Dimensión</label>
-              <input type="search" id="pivSearch" class="nx-input" placeholder="Buscar categoría..." />
+              <label class="nx-label" for="pivSearch" data-i18n="ex.pivSearch">Filtrar Dimensión</label>
+              <input type="search" id="pivSearch" class="nx-input" placeholder="Buscar categoría..." data-i18n-attr="placeholder:ex.pivSearchPh" />
             </div>
             <button type="button" class="nx-btn" id="btnExportCsv2">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>Exportar Corte CSV</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span data-i18n="ex.exportSlice">Exportar Corte CSV</span>
             </button>
           </div>
         </div>
 
-        <div class="nx-table-wrap">
+        <nav id="pivotCrumbs" class="nx-breadcrumbs" aria-label="Migas de desglose" data-i18n-attr="aria-label:ex.crumbsAria"></nav>
+
+        <div class="nx-table-wrap" tabindex="0">
           <table class="nx-table" id="tblPivot">
             <thead>
               <tr>
-                <th data-col="key">Dimensión Agrupada</th>
-                <th data-col="n">Registros</th>
-                <th data-col="qty">Volumen Q</th>
-                <th data-col="revReal">Ingresos Netos</th>
-                <th data-col="revBudget">Presupuesto</th>
-                <th data-col="attainment">% Cumpl.</th>
-                <th data-col="ebitdaReal">EBITDA ($)</th>
-                <th data-col="ebitdaMargin">Margen %</th>
-                <th data-col="fcfReal">Flujo Caja (FCF)</th>
-                <th>Participación %</th>
-                <th>Pareto Acumulado %</th>
+                <th data-col="key" data-i18n="ex.thDim">Dimensión Agrupada</th>
+                <th data-col="n" data-i18n="ex.thRows">Registros</th>
+                <th data-col="qty" data-i18n="bi.thQty">Volumen Q</th>
+                <th data-col="revReal" data-i18n="bi.thRevReal">Ingresos Netos</th>
+                <th data-col="revBudget" data-i18n="bi.thRevBgt">Presupuesto</th>
+                <th data-col="attainment" data-i18n="bi.thAtt">% Cumpl.</th>
+                <th data-col="ebitdaReal" data-i18n="bi.thEbitda">EBITDA ($)</th>
+                <th data-col="ebitdaMargin" data-i18n="bi.thMargin">Margen %</th>
+                <th data-col="fcfReal" data-i18n="bi.thFcf">Flujo Caja (FCF)</th>
+                <th data-i18n="ex.thShare">Participación %</th>
+                <th data-i18n="ex.thPareto">Pareto Acumulado %</th>
               </tr>
             </thead>
             <tbody id="tbPivot"></tbody>
@@ -679,8 +1056,103 @@
 
   </main>
 
+  <footer id="nxFooter" class="nx-footer" aria-label="Metadatos de reproducibilidad del conjunto de datos"></footer>
+
+  <dialog id="dlgPrefs" class="nx-dialog" aria-labelledby="dlgPrefsTitle">
+    <div class="nx-dialog-hdr">
+      <h2 id="dlgPrefsTitle" class="nx-dialog-title" data-i18n="dlg.prefsTitle">Preferencias de Visualización y Umbrales</h2>
+      <button type="button" class="nx-btn" id="btnClosePrefs" data-i18n="btn.close">Cerrar</button>
+    </div>
+    <div class="nx-dialog-body">
+      <div class="nx-field">
+        <label class="nx-label" for="prefTheme" data-i18n="dlg.theme">Tema de Color</label>
+        <select id="prefTheme" class="nx-select">
+          <option value="dark" data-i18n="btn.themeDark">Navy Oscuro</option>
+          <option value="light" data-i18n="btn.themeLight">Modo Claro</option>
+          <option value="auto" data-i18n="btn.themeAuto">Tema Auto</option>
+        </select>
+      </div>
+      <div class="nx-field">
+        <label class="nx-label" for="prefPalette" data-i18n="dlg.pal">Paleta de Colores</label>
+        <select id="prefPalette" class="nx-select">
+          <option value="brand" data-i18n="dlg.palBrand">Corporativa (Navy &amp; Gold)</option>
+          <option value="cvd" data-i18n="dlg.palCvd">Daltonismo Seguro (Okabe-Ito)</option>
+        </select>
+      </div>
+      <div class="nx-grid-2">
+        <div class="nx-field">
+          <label class="nx-label" for="prefGreen" data-i18n="dlg.thrGreen">Semáforo En Meta (%)</label>
+          <input type="number" id="prefGreen" class="nx-input" step="0.5" min="-50" max="100" value="0" />
+        </div>
+        <div class="nx-field">
+          <label class="nx-label" for="prefAmber" data-i18n="dlg.thrAmber">Semáforo Atención (%)</label>
+          <input type="number" id="prefAmber" class="nx-input" step="0.5" min="-100" max="100" value="-3" />
+        </div>
+      </div>
+    </div>
+    <div class="nx-dialog-ftr">
+      <button type="button" class="nx-btn nx-btn-gold" id="btnSavePrefs" data-i18n="btn.save">Guardar</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlgShortcuts" class="nx-dialog" aria-labelledby="dlgShortcutsTitle">
+    <div class="nx-dialog-hdr">
+      <h2 id="dlgShortcutsTitle" class="nx-dialog-title" data-i18n="dlg.keysTitle">Atajos de Teclado</h2>
+      <button type="button" class="nx-btn" id="btnCloseShortcuts" data-i18n="btn.close">Cerrar</button>
+    </div>
+    <div class="nx-dialog-body">
+      <table class="nx-table nx-table-sm">
+        <thead>
+          <tr><th data-i18n="key.colKey">Atajo</th><th data-i18n="key.colAction">Acción</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><kbd>Alt</kbd> + <kbd>1..5</kbd></td><td data-i18n="key.tabs">Cambiar entre los 5 módulos analíticos</td></tr>
+          <tr><td><kbd>Alt</kbd> + <kbd>R</kbd></td><td data-i18n="key.reset">Limpiar filtros dimensionales</td></tr>
+          <tr><td><kbd>Alt</kbd> + <kbd>T</kbd></td><td data-i18n="key.theme">Alternar tema Oscuro / Claro / Auto</td></tr>
+          <tr><td><kbd>Alt</kbd> + <kbd>L</kbd></td><td data-i18n="key.lang">Cambiar idioma Español / Inglés</td></tr>
+          <tr><td><kbd>Alt</kbd> + <kbd>S</kbd></td><td data-i18n="key.share">Copiar enlace compartible</td></tr>
+          <tr><td><kbd>?</kbd></td><td data-i18n="key.help">Mostrar esta guía de atajos</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td data-i18n="key.close">Cerrar diálogos o panel de detalle</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </dialog>
+
+  <dialog id="drillDrawer" class="nx-dialog nx-dialog-wide" aria-labelledby="drillTitle">
+    <div class="nx-dialog-hdr">
+      <div>
+        <h2 id="drillTitle" class="nx-dialog-title" data-i18n="dlg.drillTitle">Detalle de Registros</h2>
+        <div id="drillCount" class="nx-panel-sub"></div>
+      </div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="button" class="nx-btn nx-btn-gold" id="btnDrillCsv" data-i18n="btn.drillCsv">Exportar Detalle CSV</button>
+        <button type="button" class="nx-btn" id="btnCloseDrill" data-i18n="btn.close">Cerrar</button>
+      </div>
+    </div>
+    <div class="nx-dialog-body">
+      <div class="nx-table-wrap" tabindex="0">
+        <table class="nx-table nx-table-sm">
+          <thead>
+            <tr>
+              <th data-i18n="drill.colPeriod">Período</th>
+              <th data-i18n="bi.thUnit">Unidad de Negocio</th>
+              <th data-i18n="slicer.region">Región Geográfica</th>
+              <th data-i18n="slicer.segment">Segmento Comercial</th>
+              <th data-i18n="bi.thQty">Volumen Q</th>
+              <th data-i18n="bi.thRevReal">Ingresos Reales</th>
+              <th data-i18n="bi.thRevBgt">Presupuesto</th>
+              <th data-i18n="bi.thEbitda">EBITDA ($)</th>
+              <th data-i18n="bi.thFcf">Flujo Caja Libre</th>
+            </tr>
+          </thead>
+          <tbody id="tbDrill"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
   <div id="nxToast" class="nx-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/nexus-analytics-suite.js?v=20261123d"></script>
+  <script type="module" src="nexus/src/main.js?v=20261211e"></script>
 </body>
 </html>

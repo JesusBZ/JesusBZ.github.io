@@ -1,0 +1,11 @@
+{
+  "scores": {
+    "performance": 90,
+    "accessibility": 95,
+    "bestPractices": 95,
+    "seo": 95
+  },
+  "maxCls": 0.10,
+  "maxTbtMs": 300,
+  "maxTransferKb": 950
+}

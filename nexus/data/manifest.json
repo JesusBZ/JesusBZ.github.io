@@ -1,0 +1,34 @@
+{
+  "$schema": "./manifest.schema.json",
+  "schemaVersion": "wmt-param-v2",
+  "nexusVersion": "phase-4-v20261211e",
+  "simulated": true,
+  "seed": 20261121,
+  "updatedAt": "2026-12-11",
+  "datasets": [
+    {
+      "datasetKey": "WALMART_WMT",
+      "file": "walmart_wmt.json",
+      "rowCount": 2592,
+      "sha256": "1498ba8a0f4a333bb4b96656d6287f278e570f754f7a79f55206bdf027fa20cf",
+      "revReal": 2718358242.9253,
+      "ebitdaReal": 337842604.68
+    },
+    {
+      "datasetKey": "RETAIL_CLUB",
+      "file": "retail_club.json",
+      "rowCount": 2592,
+      "sha256": "35b6a1e0692d26860a918907a06a4a5dd5170d17a171d6d83a49c8b9a0eb9598",
+      "revReal": 2761949709.5213,
+      "ebitdaReal": 475599910.617
+    },
+    {
+      "datasetKey": "RETAIL_OMNI",
+      "file": "retail_omni.json",
+      "rowCount": 2592,
+      "sha256": "affdd208afdadbeadde50e502da9dfc31cbbd420c9b61f4b2adc8c89adbd6d19",
+      "revReal": 976661103.5541,
+      "ebitdaReal": 160081335.216
+    }
+  ]
+}
