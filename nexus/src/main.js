@@ -223,7 +223,15 @@ function bootstrapNexus() {
     const labelKey = pref === 'auto' ? 'btn.themeAuto' : (pref === 'light' ? 'btn.themeLight' : 'btn.themeDark');
     const labelDef = pref === 'auto' ? 'Tema Auto' : (pref === 'light' ? 'Modo Claro' : 'Navy Oscuro');
     const icon = resolved === 'dark' ? SVG_ICONS.sun : SVG_ICONS.moon;
-    btnTheme.innerHTML = `${icon}<span id="themeLabel" data-i18n="${labelKey}">${esc(t(labelKey, labelDef))}</span>`;
+    btnTheme.innerHTML = `${icon}<span id="themeLabel" class="nx-btn-label" data-i18n="${labelKey}">${esc(t(labelKey, labelDef))}</span>`;
+  }
+
+  function syncSelectTitles() {
+    if (typeof document === 'undefined') return;
+    for (const sel of document.querySelectorAll('select.nx-select')) {
+      const opt = sel.options?.[sel.selectedIndex];
+      sel.title = opt ? opt.textContent.trim() : '';
+    }
   }
 
   function applyTheme(pref, { persist = true } = {}) {
@@ -271,7 +279,7 @@ function bootstrapNexus() {
     setVal('labModel', st.forecastModel);
     setVal('labHorizon', st.lab?.horizon);
     setVal('labCi', st.lab?.ci);
-    setVal('labZThresh', st.lab?.zThresh);
+    setVal('labZThresh', st.lab?.zThresh != null ? Number(st.lab.zThresh).toFixed(1) : null);
     setVal('inpBootSeed', st.bootSeed);
     setVal('selRegModel', st.regModel);
     setVal('selMcIter', st.mcIterations);
@@ -545,6 +553,7 @@ function bootstrapNexus() {
         debouncedHashSync.cancel();
         syncHashNow();
       }
+      syncSelectTitles();
       return;
     }
 
@@ -583,6 +592,7 @@ function bootstrapNexus() {
       debouncedHashSync.cancel();
       syncHashNow();
     }
+    syncSelectTitles();
   }
 
   const debouncedSliderMc = debounce(() => {
@@ -778,6 +788,7 @@ function bootstrapNexus() {
     applyI18n(document);
     renderThemeButton(st.themePref);
     populateFilterDropdowns(st);
+    syncSelectTitles();
     renderSavedViewsSelect();
     renderFooter(st);
     if (lastCsvMeta) renderCsvMapperBox(lastCsvMeta.headers, lastCsvMeta.rowCount, lastCsvMeta.fileName, lastCsvMeta.suggested);
@@ -1401,6 +1412,7 @@ function bootstrapNexus() {
   applyI18n(document);
   populateFilterDropdowns(store.getState());
   syncAllControlsFromState(store.getState());
+  syncSelectTitles();
   renderSavedViewsSelect();
   renderFooter(store.getState());
   initChartTools(document, registry, { onToast: showToast });

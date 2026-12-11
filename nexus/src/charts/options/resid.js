@@ -28,19 +28,21 @@ export function buildResidOption(ols, xLabels, pal) {
     grid: { top: 28, right: 20, bottom: 44, left: 66 },
     xAxis: {
       type: 'value',
+      splitNumber: 4,
       name: t('ch.residFitted', 'EBITDA Ajustado ($)'),
       nameLocation: 'middle',
       nameGap: 26,
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
+      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => fmtMoney(v, true) }
     },
     yAxis: {
       type: 'value',
+      splitNumber: 4,
       name: t('ch.residErr', 'Residuo ($)'),
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
+      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => fmtMoney(v, true) }
     },
     series: [
       {

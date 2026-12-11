@@ -21,17 +21,18 @@ export function buildRegionsOption(byReg, selectedRegion, pal) {
       }
     },
     legend: {
-      orient: 'vertical',
-      left: '56%',
-      top: 'middle',
+      type: 'scroll',
+      top: 4,
+      left: 8,
+      right: 8,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11 }
     },
     title: {
       text: fmtMoney(totalRegRev, true),
       subtext: t('chart.regions.revLabel', 'Ingresos'),
-      left: '27.5%',
-      top: '42%',
-      textAlign: 'center',
+      left: 'center',
+      top: '49%',
+      itemGap: 2,
       textStyle: { color: pal.text, fontSize: 15, fontWeight: 700, fontFamily: pal.fontMono },
       subtextStyle: { color: pal.muted, fontSize: 11, fontFamily: pal.fontSans }
     },
@@ -39,8 +40,8 @@ export function buildRegionsOption(byReg, selectedRegion, pal) {
       {
         name: t('chart.regions.series', 'Distribución Regional'),
         type: 'pie',
-        radius: ['56%', '84%'],
-        center: ['28%', '50%'],
+        radius: ['48%', '76%'],
+        center: ['50%', '57%'],
         avoidLabelOverlap: true,
         selectedMode: false,
         itemStyle: {

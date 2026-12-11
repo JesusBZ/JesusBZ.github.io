@@ -1,5 +1,23 @@
 # Changelog — Nexus Quant FP&A Suite (`nexus/`)
 
+## [Fase 3.1] — 2026-12-11 — Botonera y solapamientos (`feature/nexus-phase-3`)
+
+### Cabecera, Botonera Agrupada y Barra de Filtros
+- **Cabecera de dos filas (`FinancialDashboard.htm`, `css/nexus-analytics-suite.css`, `nexus/src/core/i18n-en.js`, `nexus/src/main.js`):** reestructuración de `.nx-topbar` en `.nx-topbar-row` (marca + barra `role="toolbar"` agrupada en controles de vista, enlace compartido y exportaciones con botones de `34 px` mínimos) y `<nav class="nx-tabs">` en una sola fila desplazable horizontalmente.
+- **Responsividad en botonera:** ocultamiento visual accesible (`clip`) de `.nx-btn-label` en botones secundarios a `<= 1180 px` (dejando visible `#btnRandomSeed`) y fusión limpia en `@media (max-width: 720px)` ocultando también la etiqueta de `#btnRandomSeed` y manteniendo `.nx-tab` en `flex: 0 0 auto`.
+- **Corrección global `[hidden]` y subtítulo sin saltos CLS:** regla `[hidden] { display: none !important; }` para suprimir círculos vacíos en `.nx-tab-badge[hidden]`; fijación de `.nx-brand-badge` (`flex: 0 0 34px`), punto `.nx-pulse` en línea y `.nx-brand-sub` con `var(--font-sans)` para eliminar el salto tipográfico móvil (`CLS`: `0.233` -> `0.078`).
+- **Selectores y semilla (`css/nexus-analytics-suite.css`, `nexus/src/ui/chrome.js`, `nexus/src/main.js`):** rejilla autoajustable `repeat(auto-fit, minmax(195px, 1fr))` en `.nx-slicer-controls` con `.nx-field-wide` (`span 2`, `1 / -1` en `<= 560 px`), truncamiento con puntos suspensivos y `title` actualizado dinámicamente en selectores vía `syncSelectTitles()`, más `.nx-seed-row` flexible para evitar el recorte de `#btnApplySeed` (`Aplicar`).
+- **Corrección en selector de umbral Z-MAD (`nexus/src/main.js`):** formateo `Number(st.lab.zThresh).toFixed(1)` en `syncAllControlsFromState` para empatar `"3.0"` con `<option value="3.0">` en `#labZThresh`.
+
+### Eliminación de Solapamientos en Gráficos ECharts y Auditoría de Layout
+- **Gráficos (`nexus/src/charts/options/`):** leyendas `type: 'scroll'` en los gráficos multi-serie/categoría; `hideOverlap: true` y `splitNumber: 4` en ejes numéricos y categóricos; marcadores Z-MAD circulares discretos sin texto y etiquetas fiscales en `position: 'insideEndTop'` en `trend.js`; leyenda superior y dona centrada en `regions.js`; formato compacto sin asteriscos `< 600 px` en `corr.js`; mayor margen superior (`grid.top` `54–56 px` / `36 px`) en `reg.js`, `qq.js`, `mcConv.js`, `spider.js` y `bubble.js`; `labelLayout: { hideOverlap: true }` en `waterfall.js` y `units.js`; y separación vertical (`P10` en `insideStartTop` / `P90` en `insideEndTop`) en `mcHist.js` y `mcCdf.js`.
+- **Auditoría automatizada (`nexus/tests/e2e/layout.spec.mjs`):** nueva prueba E2E sobre 5 resoluciones (`1440×900`, `1280×800`, `1024×768`, `768×1024`, `390×844`) × 2 temas (`dark`, `light`) × 5 pestañas verificando ausencia de solapamientos, desbordamiento horizontal, badges ocultos visibles, recorte de texto, selectores en blanco, ancho de texto en `<select>` de escritorio, atributo `title` en móvil y cero errores en consola.
+
+### Verificación (Fase 3.1)
+- **Pruebas unitarias (`npm test`):** `40 / 40` aprobadas, **98.30% de cobertura de líneas**.
+- **Suite E2E (`npm run e2e`):** `15 / 15` aprobadas (`a11y`, `10× layout`, `perf`, `phase2`, `phase3`, `smoke`), incluyendo filtro 100k filas (`p50 = 6.10 ms`, `p95 = 20.60 ms`, `max = 23.60 ms`), Monte Carlo `2,000` iteraciones (`10.40 ms`) y `10,000` iteraciones (`26.5 ms`, `20` eventos de progreso, `longTasks = []`). (Una ejecución previa al ajuste final de `.nx-brand-sub` pasó `14/15` con 3 `longTasks` `[53, 61, 162 ms]` en `perf.spec.mjs`, y pasó `1/1` sin `longTasks` al re-ejecutar `perf.spec.mjs`.)
+- **Lighthouse móvil (`phase3b`):** **Performance 97**, **Accessibility 100**, **Best Practices 100**, **SEO 100** (`FCP 1.4 s`, `LCP 1.8 s`, `TBT 120 ms`, `CLS 0.078`, `SI 1.4 s`).
+
 ## [Fase 3] — 2026-12-11 (`feature/nexus-phase-3`)
 
 ### Sistema de Diseño, Temas, Daltonismo e Internacionalización (ES / EN)

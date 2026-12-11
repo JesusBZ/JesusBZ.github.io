@@ -76,8 +76,8 @@
   <link rel="shortcut icon" href="favicon.ico?v=20261119a" type="image/x-icon" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/plus-jakarta-sans-latin-wght-normal.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/jetbrains-mono-latin-wght-normal.woff2" />
-  <link rel="stylesheet" href="css/nexus-fonts.css?v=20261211c" />
-  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261211c" />
+  <link rel="stylesheet" href="css/nexus-fonts.css?v=20261211d" />
+  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261211d" />
 </head>
 <body>
   <h1 class="sr-only">Nexus Quant: Analítica Financiera, Inteligencia Empresarial y Control Presupuestario (FP&amp;A) por Jesús Benjamín Zerpa</h1>
@@ -86,22 +86,65 @@
        CINTILLO SUPERIOR DE COMANDO (5 MÓDULOS + MODO DUAL NAVY/CLARO)
        ========================================================================= -->
   <header class="nx-topbar">
-    <div class="nx-brand">
-      <div class="nx-brand-badge" aria-hidden="true">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
-          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#D9C29A" stroke-width="1.8" fill="rgba(184,149,90,0.2)"/>
-          <polyline points="7,14 10.5,10 13.5,13 17,8.5" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      <div>
-        <div class="nx-brand-title" data-i18n="brand.title">NEXUS QUANT &middot; ANALÍTICA FINANCIERA Y CONTROL PRESUPUESTARIO (FP&amp;A)</div>
-        <div class="nx-brand-sub">
-          <span class="nx-pulse" aria-hidden="true"></span>
-          <span id="activeDatasetLabel">Caso Paramétrico: Walmart Inc. (NYSE: WMT) &middot; Retail Omnicanal</span>
-          <span data-i18n="brand.byline">&middot; Jesús Benjamín Zerpa</span>
-          <span id="dataTransparencyTag" class="nx-data-tag" data-i18n="brand.transparency">Datos paramétricos simulados; no son cifras reportadas por Walmart</span>
-          <span class="nx-data-note" data-i18n="brand.granularityNote">Granularidad mensual simulada: los reportes reales de WMT son trimestrales; ejercicio fiscal Feb–Ene.</span>
+    <div class="nx-topbar-row">
+      <div class="nx-brand">
+        <div class="nx-brand-badge" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+            <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#D9C29A" stroke-width="1.8" fill="rgba(184,149,90,0.2)"/>
+            <polyline points="7,14 10.5,10 13.5,13 17,8.5" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
         </div>
+        <div>
+          <div class="nx-brand-title" data-i18n="brand.title">NEXUS QUANT &middot; ANALÍTICA FINANCIERA Y CONTROL PRESUPUESTARIO (FP&amp;A)</div>
+          <div class="nx-brand-sub">
+            <span class="nx-pulse" aria-hidden="true"></span>
+            <span id="activeDatasetLabel">Caso Paramétrico: Walmart Inc. (NYSE: WMT) &middot; Retail Omnicanal</span>
+            <span data-i18n="brand.byline">&middot; Jesús Benjamín Zerpa</span>
+            <span id="dataTransparencyTag" class="nx-data-tag" data-i18n="brand.transparency">Datos paramétricos simulados; no son cifras reportadas por Walmart</span>
+            <span class="nx-data-note" data-i18n="brand.granularityNote">Granularidad mensual simulada: los reportes reales de WMT son trimestrales; ejercicio fiscal Feb–Ene.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="nx-actions" role="toolbar" aria-label="Acciones del tablero" data-i18n-attr="aria-label:toolbar.aria">
+        <button type="button" class="nx-btn nx-btn-gold" id="btnRandomSeed" title="Generar nueva realización estocástica semillada (36 meses × 6 unidades)" data-i18n-attr="title:btn.newScenarioTitle">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          <span class="nx-btn-label" data-i18n="btn.newScenario">Nuevo Escenario</span>
+        </button>
+        <div class="nx-btn-group" role="group" aria-label="Preferencias de vista" data-i18n-attr="aria-label:toolbar.view">
+          <button type="button" class="nx-btn" id="btnToggleTheme" title="Alternar entre tema oscuro, claro o automático del sistema" data-i18n-attr="title:btn.themeTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <span id="themeLabel" class="nx-btn-label">Navy Oscuro</span>
+          </button>
+          <button type="button" class="nx-btn" id="btnLang" title="Cambiar idioma entre Español e Inglés" data-i18n-attr="title:btn.langTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.lang">ES / EN</span>
+          </button>
+        </div>
+        <div class="nx-btn-group" role="group" aria-label="Compartir y ajustes" data-i18n-attr="aria-label:toolbar.share">
+          <button type="button" class="nx-btn" id="btnShareLink" title="Copiar enlace compartible con el estado activo" data-i18n-attr="title:btn.shareTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.share">Compartir</span>
+          </button>
+          <button type="button" class="nx-btn" id="btnPrefs" title="Configurar paleta para daltonismo, tema y umbrales de semáforo" data-i18n-attr="title:btn.prefsTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.prefs">Prefs</span>
+          </button>
+        </div>
+        <div class="nx-btn-group" role="group" aria-label="Exportar" data-i18n-attr="aria-label:toolbar.export">
+          <button type="button" class="nx-btn" id="btnExportCsv" title="Exportar corte filtrado a formato CSV" data-i18n-attr="title:btn.csvTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.csv">CSV</span>
+          </button>
+          <button type="button" class="nx-btn" id="btnPrint" title="Imprimir o exportar vista a PDF paginado" data-i18n-attr="title:btn.pdfTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span class="nx-btn-label" data-i18n="btn.pdf">PDF</span>
+          </button>
+        </div>
+        <a href="Dashboard.html" class="nx-btn" id="btnBackToPost" title="Regresar al artículo metodológico" data-i18n-attr="title:btn.articleTitle">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          <span class="nx-btn-label" data-i18n="btn.article">Artículo</span>
+        </a>
       </div>
     </div>
 
@@ -132,41 +175,6 @@
         <span class="nx-tab-badge" data-badge-for="explorer" hidden></span>
       </button>
     </nav>
-
-    <div class="nx-actions">
-      <button type="button" class="nx-btn nx-btn-gold" id="btnRandomSeed" title="Generar nueva realización estocástica semillada (36 meses × 6 unidades)" data-i18n-attr="title:btn.newScenarioTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-        <span data-i18n="btn.newScenario">Nuevo Escenario</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnToggleTheme" title="Alternar entre tema oscuro, claro o automático del sistema" data-i18n-attr="title:btn.themeTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        <span id="themeLabel">Navy Oscuro</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnLang" title="Cambiar idioma entre Español e Inglés" data-i18n-attr="title:btn.langTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        <span data-i18n="btn.lang">ES / EN</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnShareLink" title="Copiar enlace compartible con el estado activo" data-i18n-attr="title:btn.shareTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-        <span data-i18n="btn.share">Compartir</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnPrefs" title="Configurar paleta para daltonismo, tema y umbrales de semáforo" data-i18n-attr="title:btn.prefsTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span data-i18n="btn.prefs">Prefs</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnExportCsv" title="Exportar corte filtrado a formato CSV" data-i18n-attr="title:btn.csvTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span data-i18n="btn.csv">CSV</span>
-      </button>
-      <button type="button" class="nx-btn" id="btnPrint" title="Imprimir o exportar vista a PDF paginado" data-i18n-attr="title:btn.pdfTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-        <span data-i18n="btn.pdf">PDF</span>
-      </button>
-      <a href="Dashboard.html" class="nx-btn" id="btnBackToPost" title="Regresar al artículo metodológico" data-i18n-attr="title:btn.articleTitle">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        <span data-i18n="btn.article">Artículo</span>
-      </a>
-    </div>
   </header>
 
   <main class="nx-shell">
@@ -178,7 +186,7 @@
     <section class="nx-slicer-bar" aria-label="Segmentadores dimensionales y filtrado cruzado" data-i18n-attr="aria-label:slicer.aria">
       <div class="nx-slicer-row">
         <div class="nx-slicer-controls">
-          <div class="nx-field">
+          <div class="nx-field nx-field-wide">
             <label class="nx-label" for="selDataset" data-i18n="slicer.dataset">Conjunto de Datos</label>
             <select id="selDataset" class="nx-select">
               <option value="WALMART_WMT" data-i18n="slicer.dsWmt">1. Walmart Inc. (WMT) — Retail Omnicanal</option>
@@ -1145,6 +1153,6 @@
 
   <div id="nxToast" class="nx-toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="nexus/src/main.js?v=20261211c"></script>
+  <script type="module" src="nexus/src/main.js?v=20261211d"></script>
 </body>
 </html>

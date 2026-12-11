@@ -66,8 +66,10 @@ export function buildTrendOption(byMo, pal, { calendar = 'fiscal', zSeries = [],
       }
     },
     legend: {
+      type: 'scroll',
       top: 4,
       left: 8,
+      right: 96,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11 }
     },
     toolbox: {
@@ -89,7 +91,7 @@ export function buildTrendOption(byMo, pal, { calendar = 'fiscal', zSeries = [],
       throttleType: 'debounce',
       throttleDelay: 120
     },
-    grid: { top: 44, right: 20, bottom: 56, left: 64, containLabel: false },
+    grid: { top: 64, right: 20, bottom: 56, left: 64, containLabel: false },
     dataZoom: [
       { type: 'inside', xAxisIndex: 0 },
       { type: 'slider', xAxisIndex: 0, height: 16, bottom: 8, borderColor: pal.grid }
@@ -98,15 +100,17 @@ export function buildTrendOption(byMo, pal, { calendar = 'fiscal', zSeries = [],
       type: 'category',
       data: xMo,
       axisLine: { lineStyle: { color: pal.grid } },
-      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, hideOverlap: true }
     },
     yAxis: {
       type: 'value',
+      splitNumber: 4,
       splitLine: { lineStyle: { color: pal.grid } },
       axisLabel: {
         color: pal.sub,
         fontSize: 10.5,
         fontFamily: pal.fontMono,
+        hideOverlap: true,
         formatter: (v) => fmtMoney(v, true)
       }
     },
@@ -145,14 +149,16 @@ export function buildTrendOption(byMo, pal, { calendar = 'fiscal', zSeries = [],
               silent: true,
               symbol: 'none',
               lineStyle: { color: pal.gold, type: 'dashed', width: 1.2 },
-              label: { formatter: '{b}', color: pal.goldBright, fontSize: 10, fontFamily: pal.fontMono },
+              label: { position: 'insideEndTop', distance: 4, formatter: '{b}', color: pal.goldBright, fontSize: 9.5, fontFamily: pal.fontMono },
               data: fiscalMarks
             }
           : undefined,
         markPoint: outlierPoints.length
           ? {
-              symbolSize: 34,
-              label: { color: '#ffffff', fontSize: 9, fontFamily: pal.fontMono },
+              symbol: 'circle',
+              symbolSize: 10,
+              itemStyle: { borderColor: '#ffffff', borderWidth: 1.5 },
+              label: { show: false },
               data: outlierPoints
             }
           : undefined,

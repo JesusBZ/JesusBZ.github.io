@@ -24,8 +24,8 @@ export function buildMcConvOption(mc, pal) {
         return `<strong>N = ${p0.axisValue}</strong><br/>${t('chart.mcConv.tipMean', 'Media EBITDA')}: ${fmtMoney(p0.value, true)}<br/>${t('chart.mcConv.tipHw', 'Semiancho IC 95%')}: ±${p1?.value ?? '—'}%`;
       }
     },
-    legend: { top: 4, left: 8, textStyle: { color: pal.text, fontSize: 10.5 } },
-    grid: { top: 38, right: 56, bottom: 40, left: 64 },
+    legend: { type: 'scroll', top: 4, left: 8, right: 12, textStyle: { color: pal.text, fontSize: 10.5 } },
+    grid: { top: 54, right: 56, bottom: 40, left: 64 },
     xAxis: {
       type: 'category',
       name: t('ch.iters', 'Iteraciones (N)'),
@@ -33,23 +33,25 @@ export function buildMcConvOption(mc, pal) {
       nameGap: 24,
       data: xCats,
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, hideOverlap: true }
     },
     yAxis: [
       {
         type: 'value',
+        splitNumber: 4,
         name: t('chart.mcConv.yMean', 'Media ($)'),
         splitLine: { lineStyle: { color: pal.grid } },
         nameTextStyle: { color: pal.sub, fontSize: 10 },
-        axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
+        axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => fmtMoney(v, true) }
       },
       {
         type: 'value',
+        splitNumber: 4,
         name: t('chart.mcConv.yCi', 'IC ±%'),
         min: 0,
         splitLine: { show: false },
         nameTextStyle: { color: pal.sub, fontSize: 10 },
-        axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, formatter: (v) => `${v}%` }
+        axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => `${v}%` }
       }
     ],
     series: [

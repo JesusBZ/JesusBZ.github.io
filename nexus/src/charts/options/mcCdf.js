@@ -22,12 +22,13 @@ export function buildMcCdfOption(mc, budgetEbitda, pal) {
     grid: { top: 36, right: 22, bottom: 44, left: 56 },
     xAxis: {
       type: 'value',
+      splitNumber: 4,
       name: t('ch.simEbitda', 'EBITDA Simulado ($)'),
       nameLocation: 'middle',
       nameGap: 26,
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
+      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => fmtMoney(v, true) }
     },
     yAxis: {
       type: 'value',
@@ -36,7 +37,7 @@ export function buildMcCdfOption(mc, budgetEbitda, pal) {
       name: t('ch.cdfProb', 'Prob. Acumulada (%)'),
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, formatter: (v) => `${v}%` }
+      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => `${v}%` }
     },
     series: [
       {
@@ -50,10 +51,10 @@ export function buildMcCdfOption(mc, budgetEbitda, pal) {
           silent: true,
           symbol: 'none',
           data: [
-            { xAxis: budgetEbitda, lineStyle: { color: pal.rose, type: 'dashed', width: 2 }, label: { formatter: t('chart.cdf.bgtMark', 'Ppto ({p})', { p: fmtPct(mc.probBeat) }), color: pal.rose, fontSize: 9.5 } },
-            { xAxis: mc.p10, lineStyle: { color: pal.indigo, type: 'dotted', width: 1.6 }, label: { formatter: 'P10', color: pal.indigo, fontSize: 9.5 } },
-            { xAxis: mc.p50, lineStyle: { color: pal.goldBright, width: 2 }, label: { formatter: 'P50', color: pal.goldBright, fontSize: 9.5 } },
-            { xAxis: mc.p90, lineStyle: { color: pal.emerald, type: 'dotted', width: 1.6 }, label: { formatter: 'P90', color: pal.emerald, fontSize: 9.5 } }
+            { xAxis: budgetEbitda, lineStyle: { color: pal.rose, type: 'dashed', width: 2 }, label: { position: 'end', formatter: t('chart.cdf.bgtMark', 'Ppto ({p})', { p: fmtPct(mc.probBeat) }), color: pal.rose, fontSize: 9.5 } },
+            { xAxis: mc.p10, lineStyle: { color: pal.indigo, type: 'dotted', width: 1.6 }, label: { position: 'insideStartTop', formatter: 'P10', color: pal.indigo, fontSize: 9.5 } },
+            { xAxis: mc.p50, lineStyle: { color: pal.goldBright, width: 2 }, label: { position: 'middle', formatter: 'P50', color: pal.goldBright, fontSize: 9.5 } },
+            { xAxis: mc.p90, lineStyle: { color: pal.emerald, type: 'dotted', width: 1.6 }, label: { position: 'insideEndTop', formatter: 'P90', color: pal.emerald, fontSize: 9.5 } }
           ]
         }
       }

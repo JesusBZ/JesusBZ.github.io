@@ -56,7 +56,7 @@ export function buildMcHistOption(mc, pal) {
       data: cats,
       nameTextStyle: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontSans },
       axisLine: { lineStyle: { color: pal.grid } },
-      axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, interval: Math.max(0, Math.floor(cats.length / 7)) }
+      axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, interval: 'auto', hideOverlap: true }
     },
     yAxis: {
       type: 'value',
@@ -89,7 +89,7 @@ export function buildMcHistOption(mc, pal) {
             {
               xAxis: idxP10,
               lineStyle: { color: pal.indigo, width: 1.8, type: 'dotted' },
-              label: { show: true, position: 'insideEndTop', formatter: `P10: ${fmtMoney(p10 ?? p05, true)}`, color: pal.indigo, fontSize: 9.5, fontFamily: pal.fontMono }
+              label: { show: true, position: 'insideStartTop', formatter: `P10: ${fmtMoney(p10 ?? p05, true)}`, color: pal.indigo, fontSize: 9.5, fontFamily: pal.fontMono }
             },
             {
               xAxis: idxP50,

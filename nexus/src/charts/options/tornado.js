@@ -18,18 +18,22 @@ export function buildTornadoOption(levers, pal) {
       valueFormatter: (v) => (v >= 0 ? '+' : '') + fmtMoney(v, true)
     },
     legend: {
+      type: 'scroll',
       top: 4,
       left: 8,
+      right: 12,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11 }
     },
     grid: { top: 40, right: 24, bottom: 32, left: 168 },
     xAxis: {
       type: 'value',
+      splitNumber: 4,
       splitLine: { lineStyle: { color: pal.grid } },
       axisLabel: {
         color: pal.sub,
         fontSize: 10.5,
         fontFamily: pal.fontMono,
+        hideOverlap: true,
         formatter: (v) => fmtMoney(v, true)
       }
     },
@@ -37,7 +41,7 @@ export function buildTornadoOption(levers, pal) {
       type: 'category',
       data: labels,
       axisLine: { lineStyle: { color: pal.grid } },
-      axisLabel: { color: pal.text, fontSize: 10.5, fontFamily: pal.fontSans }
+      axisLabel: { color: pal.text, fontSize: 10.5, width: 154, overflow: 'truncate', fontFamily: pal.fontSans }
     },
     series: [
       {

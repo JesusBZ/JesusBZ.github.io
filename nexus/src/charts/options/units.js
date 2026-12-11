@@ -53,19 +53,23 @@ export function buildUnitsOption(byUnit, selectedUnit, pal) {
       }
     },
     legend: {
+      type: 'scroll',
       top: 4,
       left: 8,
+      right: 12,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11 }
     },
     grid: { top: 40, right: 86, bottom: 26, left: 136, containLabel: false },
     xAxis: {
       type: 'value',
+      splitNumber: 4,
       max: Math.round(maxX * 1.28),
       splitLine: { lineStyle: { color: pal.grid } },
       axisLabel: {
         color: pal.sub,
         fontSize: 10,
         fontFamily: pal.fontMono,
+        hideOverlap: true,
         formatter: (v) => fmtMoney(v, true)
       }
     },
@@ -73,7 +77,7 @@ export function buildUnitsOption(byUnit, selectedUnit, pal) {
       type: 'category',
       data: shortNames,
       axisLine: { lineStyle: { color: pal.grid } },
-      axisLabel: { color: pal.text, fontSize: 10.5, fontFamily: pal.fontSans }
+      axisLabel: { color: pal.text, fontSize: 10.5, fontFamily: pal.fontSans, width: 124, overflow: 'truncate' }
     },
     series: [
       {
@@ -90,6 +94,7 @@ export function buildUnitsOption(byUnit, selectedUnit, pal) {
         type: 'bar',
         data: realData,
         barMaxWidth: 18,
+        labelLayout: { hideOverlap: true },
         label: {
           show: true,
           position: 'right',

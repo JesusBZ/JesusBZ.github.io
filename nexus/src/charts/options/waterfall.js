@@ -72,16 +72,18 @@ export function makeWaterfallOption(items, pal, totalColor, maxYHint = null) {
       type: 'category',
       data: items.map((i) => i.label),
       axisLine: { lineStyle: { color: pal.grid } },
-      axisLabel: { color: pal.sub, fontSize: 10, interval: 0, fontFamily: pal.fontSans }
+      axisLabel: { color: pal.sub, fontSize: 10, interval: 'auto', hideOverlap: true, fontFamily: pal.fontSans }
     },
     yAxis: {
       type: 'value',
+      splitNumber: 4,
       max: maxYHint || undefined,
       splitLine: { lineStyle: { color: pal.grid } },
       axisLabel: {
         color: pal.sub,
         fontSize: 10.5,
         fontFamily: pal.fontMono,
+        hideOverlap: true,
         formatter: (v) => fmtMoney(v, true)
       }
     },
@@ -103,6 +105,7 @@ export function makeWaterfallOption(items, pal, totalColor, maxYHint = null) {
         stack: 'wf',
         stackStrategy: 'all',
         barMaxWidth: 42,
+        labelLayout: { hideOverlap: true },
         label: {
           show: true,
           position: 'top',

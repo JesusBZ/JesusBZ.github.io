@@ -42,8 +42,10 @@ export function buildForecastOption(analytics, pal) {
       valueFormatter: (v) => (v == null ? '—' : fmtNum(v))
     },
     legend: {
+      type: 'scroll',
       top: 4,
       left: 8,
+      right: 12,
       data: [obsName, fitName, fcName, ciBandName, anomName],
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11 }
     },
@@ -56,7 +58,7 @@ export function buildForecastOption(analytics, pal) {
       type: 'category',
       data: xAll,
       axisLine: { lineStyle: { color: pal.grid } },
-      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, hideOverlap: true }
     },
     yAxis: {
       type: 'value',

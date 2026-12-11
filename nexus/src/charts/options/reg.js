@@ -49,26 +49,31 @@ export function buildRegOption(regPoints, ols, pal, regModel = 'simple') {
       }
     },
     legend: {
+      type: 'scroll',
       top: 4,
       left: 8,
+      right: 12,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11 }
     },
-    grid: { top: 40, right: 20, bottom: 44, left: 66 },
+    grid: { top: 56, right: 20, bottom: 44, left: 66 },
     xAxis: {
       type: 'value',
+      splitNumber: 4,
       name: isSimple ? t('chart.reg.xSimple', 'Ingresos Netos Mensuales ($)') : t('chart.reg.xMulti', 'EBITDA Ajustado Multivariante ($)'),
       nameLocation: 'middle',
       nameGap: 26,
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontSans },
-      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
+      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => fmtMoney(v, true) }
     },
     yAxis: {
       type: 'value',
+      splitNumber: 4,
       name: t('chart.reg.yEbitda', 'EBITDA Real ($)'),
+      nameGap: 10,
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontSans },
-      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
+      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => fmtMoney(v, true) }
     },
     series: [
       {

@@ -49,9 +49,10 @@ export function buildBubbleOption(unitStats, totalAgg, selectedUnit, pal) {
         return `<strong>${esc(d.unitName)}</strong><br/>${t('chart.bubble.att', 'Cumplimiento')}: ${d.value[0].toFixed(1)}%<br/>${t('ch.marginPct', 'Margen EBITDA (%)')}: ${d.value[1].toFixed(1)}%<br/>${t('chart.regions.revLabel', 'Ingresos')}: ${d.revFormatted}`;
       }
     },
-    grid: { top: 24, right: 24, bottom: 44, left: 56 },
+    grid: { top: 36, right: 24, bottom: 44, left: 56 },
     xAxis: {
       type: 'value',
+      splitNumber: 4,
       name: t('chart.bubble.xName', 'Cumplimiento Presupuestario (%)'),
       nameLocation: 'middle',
       nameGap: 26,
@@ -59,16 +60,17 @@ export function buildBubbleOption(unitStats, totalAgg, selectedUnit, pal) {
       max: xMax,
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 11, fontFamily: pal.fontSans },
-      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, hideOverlap: true }
     },
     yAxis: {
       type: 'value',
+      splitNumber: 4,
       name: t('ch.marginPct', 'Margen EBITDA (%)'),
       min: yMin,
       max: yMax,
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 11, fontFamily: pal.fontSans },
-      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 10.5, fontFamily: pal.fontMono, hideOverlap: true }
     },
     series: [
       {

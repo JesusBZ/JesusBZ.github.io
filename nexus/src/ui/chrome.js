@@ -33,6 +33,7 @@ export function fillSelect(id, allLabel, items, currentVal) {
     h += `<option value="${esc(it)}"${it === cur ? ' selected' : ''}>${esc(it)}</option>`;
   }
   el.innerHTML = h;
+  el.title = el.options?.[el.selectedIndex]?.textContent?.trim() || '';
 }
 
 export function populateFilterDropdowns(state) {

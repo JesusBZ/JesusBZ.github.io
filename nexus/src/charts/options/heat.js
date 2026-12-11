@@ -33,14 +33,14 @@ export function buildHeatOption(heatmap, pal) {
       nameGap: 26,
       data: dpGrid.map((v) => `${v > 0 ? '+' : ''}${v}%`),
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, hideOverlap: true }
     },
     yAxis: {
       type: 'category',
       name: t('ch.dQtyPct', 'Δ Vol. (%)'),
       data: dqGrid.map((v) => `${v > 0 ? '+' : ''}${v}%`),
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, hideOverlap: true }
     },
     visualMap: {
       min: minEbitda,

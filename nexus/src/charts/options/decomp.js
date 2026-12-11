@@ -16,21 +16,23 @@ export function buildDecompOption(xHist, decompose, pal) {
       valueFormatter: (v) => (v == null ? '—' : fmtNum(v))
     },
     legend: {
+      type: 'scroll',
       top: 4,
       left: 8,
+      right: 12,
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 10.5 }
     },
     axisPointer: { link: [{ xAxisIndex: 'all' }] },
     dataZoom: [{ type: 'inside', xAxisIndex: [0, 1, 2] }],
     grid: [
-      { top: '13%', height: '20%', left: 66, right: 18 },
-      { top: '43%', height: '20%', left: 66, right: 18 },
-      { top: '73%', height: '20%', left: 66, right: 18 }
+      { top: '18%', height: '18%', left: 66, right: 18 },
+      { top: '46%', height: '18%', left: 66, right: 18 },
+      { top: '74%', height: '17%', left: 66, right: 18 }
     ],
     xAxis: [
       { type: 'category', gridIndex: 0, data: xHist, axisLabel: { show: false }, axisLine: { lineStyle: { color: pal.grid } } },
       { type: 'category', gridIndex: 1, data: xHist, axisLabel: { show: false }, axisLine: { lineStyle: { color: pal.grid } } },
-      { type: 'category', gridIndex: 2, data: xHist, axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono }, axisLine: { lineStyle: { color: pal.grid } } }
+      { type: 'category', gridIndex: 2, data: xHist, axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, hideOverlap: true }, axisLine: { lineStyle: { color: pal.grid } } }
     ],
     yAxis: [
       { type: 'value', gridIndex: 0, name: t('chart.decomp.trendAxis', 'Tendencia'), nameTextStyle: { color: pal.sub, fontSize: 10 }, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.sub, fontSize: 9.5, fontFamily: pal.fontMono, formatter: fmtNum } },

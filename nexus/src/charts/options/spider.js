@@ -17,8 +17,8 @@ export function buildSpiderOption(spider, pal) {
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 11.5 },
       valueFormatter: (v) => fmtMoney(v, true)
     },
-    legend: { top: 4, left: 8, textStyle: { color: pal.text, fontSize: 10.5 } },
-    grid: { top: 38, right: 20, bottom: 42, left: 66 },
+    legend: { type: 'scroll', top: 4, left: 8, right: 12, textStyle: { color: pal.text, fontSize: 10.5 } },
+    grid: { top: 54, right: 20, bottom: 42, left: 66 },
     xAxis: {
       type: 'category',
       name: t('ch.shockPct', 'Choque sobre Palanca (%)'),
@@ -26,14 +26,15 @@ export function buildSpiderOption(spider, pal) {
       nameGap: 25,
       data: xCats,
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono }
+      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, hideOverlap: true }
     },
     yAxis: {
       type: 'value',
+      splitNumber: 4,
       name: t('ch.ebitda', 'EBITDA ($)'),
       splitLine: { lineStyle: { color: pal.grid } },
       nameTextStyle: { color: pal.sub, fontSize: 10.5 },
-      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, formatter: (v) => fmtMoney(v, true) }
+      axisLabel: { color: pal.sub, fontSize: 10, fontFamily: pal.fontMono, hideOverlap: true, formatter: (v) => fmtMoney(v, true) }
     },
     series: (spider?.series || []).map((s, idx) => ({
       name: s.label,
