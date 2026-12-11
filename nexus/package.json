@@ -1,0 +1,17 @@
+{
+  "name": "nexus-quant-suite",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"**/src/core/**\" --test-coverage-include=\"**/src/data/**\" --test-coverage-include=\"**/src/calc/**\" --test-coverage-include=\"**/src/import/**\" --test-coverage-lines=90 tests/unit/*.test.mjs",
+    "pree2e": "node tools/make-big-csv.mjs",
+    "e2e": "playwright test",
+    "serve": "node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "chrome-launcher": "1.2.3",
+    "lighthouse": "12.8.2"
+  }
+}

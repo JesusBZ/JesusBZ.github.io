@@ -74,25 +74,10 @@
   <link rel="icon" type="image/svg+xml" href="imagenes/jbz-favicon.svg?v=20261119a" />
   <link rel="icon" type="image/png" sizes="32x32" href="imagenes/jbz-favicon-32.png?v=20261119a" />
   <link rel="shortcut icon" href="favicon.ico?v=20261119a" type="image/x-icon" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261123d" />
-
-  <!-- Motor Gráfico Interactivo Local -->
-  <script src="site_libs/plotly-main-1.52.2/plotly-latest.min.js"></script>
-
-  <!-- Google Analytics 4 -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-9M6MYPFL3M"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-9M6MYPFL3M', {
-      'linker': { 'domains': ['jesusbzerpa.github.io', 'jesusbezerpa.github.io', 'jesusbz.github.io'] }
-    });
-  </script>
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/plus-jakarta-sans-latin-wght-normal.woff2" />
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/jetbrains-mono-latin-wght-normal.woff2" />
+  <link rel="stylesheet" href="css/nexus-fonts.css?v=20261211a" />
+  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261211a" />
 </head>
 <body>
   <h1 class="sr-only">Nexus Quant: Analítica Financiera, Inteligencia Empresarial y Control Presupuestario (FP&amp;A) por Jesús Benjamín Zerpa</h1>
@@ -114,6 +99,7 @@
           <span class="nx-pulse" aria-hidden="true"></span>
           <span id="activeDatasetLabel">Caso Paramétrico: Walmart Inc. (NYSE: WMT) &middot; Retail Omnicanal</span>
           <span>&middot; Jesús Benjamín Zerpa</span>
+          <span id="dataTransparencyTag" class="nx-data-tag">Datos paramétricos simulados; no son cifras reportadas por Walmart</span>
         </div>
       </div>
     </div>
@@ -154,7 +140,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span>CSV</span>
       </button>
-      <button type="button" class="nx-btn" onclick="window.print()" title="Imprimir o exportar vista a PDF">
+      <button type="button" class="nx-btn" id="btnPrint" title="Imprimir o exportar vista a PDF">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
         <span>PDF</span>
       </button>
@@ -202,6 +188,13 @@
           <div class="nx-field">
             <label class="nx-label" for="selSegment">Segmento Comercial</label>
             <select id="selSegment" class="nx-select"></select>
+          </div>
+          <div class="nx-field nx-seed-field">
+            <label class="nx-label" for="inpSeed">Semilla Dataset</label>
+            <div class="nx-seed-row">
+              <input type="number" id="inpSeed" class="nx-input" min="1" max="2147483647" value="20261121" aria-label="Semilla determinista del conjunto de datos" />
+              <button type="button" class="nx-btn" id="btnApplySeed">Aplicar</button>
+            </div>
           </div>
         </div>
 
@@ -569,6 +562,22 @@
               <input type="range" id="slWacc" class="nx-range" min="5" max="22" step="0.5" value="7.5" />
             </div>
           </div>
+
+          <div class="nx-mc-controls">
+            <div class="nx-field">
+              <label class="nx-label" for="selMcIter">Iteraciones Monte Carlo</label>
+              <select id="selMcIter" class="nx-select">
+                <option value="2000" selected>2,000 iteraciones</option>
+                <option value="10000">10,000 iteraciones</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="inpMcSeed">Semilla Monte Carlo</label>
+              <input type="number" id="inpMcSeed" class="nx-input" min="1" max="2147483647" value="987654" aria-label="Semilla determinista de Monte Carlo" />
+            </div>
+            <progress id="mcProgress" max="100" value="100" aria-label="Progreso de simulación Monte Carlo"></progress>
+            <div id="mcStatus" class="nx-mc-status">2,000 iteraciones · semilla 987654</div>
+          </div>
         </article>
 
         <div style="display:flex;flex-direction:column;gap:0.8rem;">
@@ -589,7 +598,7 @@
                 <h2 class="nx-panel-title">Simulación Estocástica de Monte Carlo (2,000 Iteraciones)</h2>
                 <div class="nx-panel-sub">Distribución empírica de EBITDA con umbrales VaR 95%, Expected Shortfall (CVaR), Mediana P50 y P90</div>
               </div>
-              <span class="nx-badge">2,000 Iteraciones</span>
+              <span id="mcBadge" class="nx-badge">2,000 Iteraciones</span>
             </div>
             <div id="cSimMonteCarlo" class="nx-plot"></div>
           </article>
@@ -679,8 +688,10 @@
 
   </main>
 
+  <footer id="nxFooter" class="nx-footer" aria-label="Metadatos de reproducibilidad del conjunto de datos"></footer>
+
   <div id="nxToast" class="nx-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/nexus-analytics-suite.js?v=20261123d"></script>
+  <script type="module" src="nexus/src/main.js?v=20261211a"></script>
 </body>
 </html>

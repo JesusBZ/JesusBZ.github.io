@@ -43,3 +43,10 @@ Thumbs.db
 
 # Local Scratch & Diagnostics (Never Publish)
 scratch/
+
+# Nexus Quant local test & build artifacts
+nexus/node_modules/
+nexus/test-results/
+nexus/playwright-report/
+nexus/.tmp/
+nexus/reports/*.html

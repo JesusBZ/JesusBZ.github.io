@@ -644,6 +644,7 @@ html[data-theme="light"] .nx-badge {
 
 .nx-plot {
   width: 100%;
+  height: 315px;
   min-height: 315px;
   border-radius: 8px;
   overflow: hidden;
@@ -651,6 +652,7 @@ html[data-theme="light"] .nx-badge {
 
 .nx-plot-tall {
   width: 100%;
+  height: 365px;
   min-height: 365px;
   border-radius: 8px;
   overflow: hidden;
@@ -861,6 +863,78 @@ input[type="range"].nx-range {
 .nx-toast.show {
   opacity: 1;
   transform: translateY(0);
+}
+
+.nx-data-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--gold-light);
+  background: var(--gold-soft);
+  border: 1px solid var(--border-gold);
+  margin-left: 0.35rem;
+}
+
+.nx-seed-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nx-seed-row .nx-input {
+  width: 112px;
+  font-family: var(--font-mono);
+}
+
+.nx-mc-controls {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.nx-mc-controls #mcProgress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  accent-color: var(--gold);
+}
+
+.nx-mc-status {
+  grid-column: 1 / -1;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.nx-vt-wrap {
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.nx-vt-spacer td {
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+.nx-footer {
+  max-width: 1600px;
+  margin: 0.8rem auto 1.4rem;
+  padding: 0.75rem 1.2rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1.2rem;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border-subtle);
 }
 
 @media print {
