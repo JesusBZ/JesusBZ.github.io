@@ -15,7 +15,7 @@ function nearestBinIndex(bins, target) {
 }
 
 export function buildMcHistOption(mc, pal) {
-  const { bins, p05, p50, p90, nSim } = mc;
+  const { bins, p05, p10, p50, p90, nSim } = mc;
   const cats = bins.map((b) => fmtMoney(b.mid, true));
   const counts = bins.map((b) => ({
     value: b.count,
@@ -24,6 +24,7 @@ export function buildMcHistOption(mc, pal) {
   }));
 
   const idxP05 = nearestBinIndex(bins, p05);
+  const idxP10 = nearestBinIndex(bins, p10 ?? p05);
   const idxP50 = nearestBinIndex(bins, p50);
   const idxP90 = nearestBinIndex(bins, p90);
 
@@ -81,39 +82,23 @@ export function buildMcHistOption(mc, pal) {
           data: [
             {
               xAxis: idxP05,
-              lineStyle: { color: pal.rose, width: 2.2, type: 'dashed' },
-              label: {
-                show: true,
-                position: 'end',
-                formatter: `VaR 95%: ${fmtMoney(p05, true)}`,
-                color: pal.rose,
-                fontSize: 10,
-                fontFamily: pal.fontMono
-              }
+              lineStyle: { color: pal.rose, width: 2, type: 'dashed' },
+              label: { show: true, position: 'end', formatter: `P5: ${fmtMoney(p05, true)}`, color: pal.rose, fontSize: 9.5, fontFamily: pal.fontMono }
+            },
+            {
+              xAxis: idxP10,
+              lineStyle: { color: pal.indigo, width: 1.8, type: 'dotted' },
+              label: { show: true, position: 'insideEndTop', formatter: `P10: ${fmtMoney(p10 ?? p05, true)}`, color: pal.indigo, fontSize: 9.5, fontFamily: pal.fontMono }
             },
             {
               xAxis: idxP50,
-              lineStyle: { color: pal.goldBright, width: 2.5 },
-              label: {
-                show: true,
-                position: 'middle',
-                formatter: `P50: ${fmtMoney(p50, true)}`,
-                color: pal.goldBright,
-                fontSize: 10.5,
-                fontFamily: pal.fontMono
-              }
+              lineStyle: { color: pal.goldBright, width: 2.4 },
+              label: { show: true, position: 'middle', formatter: `P50: ${fmtMoney(p50, true)}`, color: pal.goldBright, fontSize: 10, fontFamily: pal.fontMono }
             },
             {
               xAxis: idxP90,
-              lineStyle: { color: pal.emerald, width: 2.2, type: 'dotted' },
-              label: {
-                show: true,
-                position: 'end',
-                formatter: `P90: ${fmtMoney(p90, true)}`,
-                color: pal.emerald,
-                fontSize: 10,
-                fontFamily: pal.fontMono
-              }
+              lineStyle: { color: pal.emerald, width: 2, type: 'dotted' },
+              label: { show: true, position: 'end', formatter: `P90: ${fmtMoney(p90, true)}`, color: pal.emerald, fontSize: 9.5, fontFamily: pal.fontMono }
             }
           ]
         }

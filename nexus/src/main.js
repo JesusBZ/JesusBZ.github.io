@@ -1,7 +1,7 @@
 import { csvSafeText, esc } from './core/format.js';
 import { createInitialState, createStore } from './core/store.js';
 import { debounce } from './core/timing.js';
-import { DEFAULT_MC_SEED, DEFAULT_SEED, NEXUS_VERSION } from './core/version.js';
+import { DEFAULT_BOOT_SEED, DEFAULT_MC_SEED, DEFAULT_SEED, NEXUS_VERSION } from './core/version.js';
 import { initDeferredAnalytics } from './core/analytics-deferred.js';
 import { buildDatasetRows } from './data/generator.js';
 import { extractRow, filterIndices, hydrateColumnar, serializeColumnar, toColumnar } from './data/columnar.js';
@@ -13,11 +13,12 @@ import { createChartRegistry } from './charts/registry.js';
 import { SVG_ICONS, showToast } from './ui/toast.js';
 import { createTableMemo } from './ui/memo.js';
 import { populateFilterDropdowns, renderActiveFilterChips, renderFooter, renderGlobalKpis } from './ui/chrome.js';
-import { prepareBiData, renderBiCharts, renderBiTableDom } from './ui/views/bi.js';
+import { deleteScenario, saveScenario } from './ui/scenarios.js';
+import { prepareBiData, renderBiAsync, renderBiCharts, renderBiTableDom } from './ui/views/bi.js';
 import { preparePnlData, renderPnlCharts, renderPnlTableDom } from './ui/views/pnl.js';
 import { renderAnalyticsView } from './ui/views/analytics.js';
-import { renderWhatIfAsync, renderWhatIfDeterministicSync } from './ui/views/whatif.js';
-import { renderExplorerView } from './ui/views/explorer.js';
+import { renderSavedScenariosDom, renderWhatIfAsync, renderWhatIfDeterministicSync } from './ui/views/whatif.js';
+import { renderExplorerView, renderImportReportDom } from './ui/views/explorer.js';
 
 const SLIDER_MAP = [
   ['slDQ', 'dQ', 'lblDQ', '%', true],
@@ -70,16 +71,38 @@ function triggerCsvDownload(filename, content) {
 
 function bootstrapNexus() {
   const initialSeed = parseInitialSeedFromUrl();
-  const store = createStore(createInitialState({ seed: initialSeed, mcSeed: DEFAULT_MC_SEED }));
+  const store = createStore(createInitialState({
+    seed: initialSeed,
+    mcSeed: DEFAULT_MC_SEED,
+    bootSeed: DEFAULT_BOOT_SEED
+  }));
   const client = createWorkerClient();
   const registry = createChartRegistry();
-  const { memoFilter, memoGroup, memoAgg } = createTableMemo();
+  const { memoFilter, memoGroup, memoAgg, memoZMadResid } = createTableMemo();
 
   const metrics = {
     lastFilterMs: 0,
     lastFilterBreakdown: null,
     mcProgressEvents: 0,
     lastMcMs: 0
+  };
+
+  const results = {
+    kpis: null,
+    bridge: null,
+    pvm: null,
+    comparatives: null,
+    forecast: null,
+    backtest: null,
+    anomalies: null,
+    ols: null,
+    mc: null,
+    sensitivity: null,
+    dcf: null,
+    liquidity: null,
+    dupont: null,
+    insights: { bi: [], pnl: [], analytics: [], whatif: [], explorer: [] },
+    importReport: null
   };
 
   let cachedEcharts = null;
@@ -153,6 +176,7 @@ function bootstrapNexus() {
       memoFilter,
       memoGroup,
       memoAgg,
+      calendar: st.calendar,
       indicesAll,
       pre
     });
@@ -166,21 +190,24 @@ function bootstrapNexus() {
         ensureECharts().then((ec) => {
           const cur = store.getState();
           if (cur.activeTab === 'view-bi') {
-            const curIdx = memoFilter(cur.columnar, cur.filters);
-            renderBiCharts(
+            const curIdx = memoFilter(cur.columnar, cur.filters, null, { calendar: cur.calendar });
+            return renderBiCharts(
               prepareBiData(cur.columnar, cur.filters, cur.tableSort, {
                 memoFilter,
                 memoGroup,
                 memoAgg,
+                calendar: cur.calendar,
                 indicesAll: curIdx
               }),
               cur,
               ec,
               registry,
               toggleUnitFilter,
-              toggleRegionFilter
+              toggleRegionFilter,
+              { chunked: true }
             );
           }
+          return null;
         })
       );
     }
@@ -195,7 +222,10 @@ function bootstrapNexus() {
 
   function renderPnlTabSync(st, indices) {
     const pnlData = preparePnlData(st.columnar, indices);
-    renderPnlTableDom(pnlData);
+    const ins = renderPnlTableDom(pnlData);
+    results.bridge = pnlData.bridge;
+    results.pvm = pnlData.pvm;
+    results.insights.pnl = ins;
     if (cachedEcharts) {
       renderPnlCharts(pnlData, st.theme, cachedEcharts, registry);
     } else {
@@ -204,7 +234,7 @@ function bootstrapNexus() {
           const cur = store.getState();
           if (cur.activeTab === 'view-pnl') {
             renderPnlCharts(
-              preparePnlData(cur.columnar, memoFilter(cur.columnar, cur.filters)),
+              preparePnlData(cur.columnar, memoFilter(cur.columnar, cur.filters, null, { calendar: cur.calendar })),
               cur.theme,
               ec,
               registry
@@ -221,16 +251,19 @@ function bootstrapNexus() {
     const table = st.columnar;
     if (!table) return;
 
-    const indices = memoFilter(table, st.filters);
+    const indices = memoFilter(table, st.filters, null, { calendar: st.calendar });
     const tFilter = performance.now();
 
     renderActiveFilterChips(st.filters, indices.length);
+    const byMonth = memoGroup(table, indices, 'ym');
     const preKpi = {
       agg: memoAgg(table, indices),
-      byMonth: memoGroup(table, indices, 'ym'),
-      byUnit: memoGroup(table, indices, 'unit')
+      byMonth,
+      byUnit: memoGroup(table, indices, 'unit'),
+      zSeries: memoZMadResid(table, indices, byMonth)
     };
     const kpiRes = renderGlobalKpis(table, indices, st.lab.zThresh, preKpi);
+    results.kpis = kpiRes;
     const tKpi = performance.now();
 
     const bd = {
@@ -243,15 +276,16 @@ function bootstrapNexus() {
 
     if (st.activeTab === 'view-bi') {
       renderBiTabSync(st, indices, kpiRes, bd);
+      renderBiAsync(st, kpiRes, client, trackPending, results);
     } else if (st.activeTab === 'view-pnl') {
       renderPnlTabSync(st, indices);
     } else if (st.activeTab === 'view-analytics') {
-      renderAnalyticsView(st, client, ensureECharts, registry, trackPending);
+      renderAnalyticsView(st, client, ensureECharts, registry, trackPending, results);
     } else if (st.activeTab === 'view-whatif') {
       renderWhatIfDeterministicSync(table, indices, st);
-      renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics);
+      renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics, results);
     } else if (st.activeTab === 'view-explorer') {
-      renderExplorerView(st, client, trackPending);
+      renderExplorerView(st, client, trackPending, results);
     }
 
     if (opts.measureFilter) {
@@ -264,7 +298,7 @@ function bootstrapNexus() {
     mcDebounceQueued = false;
     const st = store.getState();
     if (st.activeTab === 'view-whatif') {
-      renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics);
+      renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics, results);
     } else {
       checkIdle();
     }
@@ -274,7 +308,7 @@ function bootstrapNexus() {
     pivotDebounceQueued = false;
     const st = store.getState();
     if (st.activeTab === 'view-explorer') {
-      renderExplorerView(st, client, trackPending);
+      renderExplorerView(st, client, trackPending, results);
     } else {
       checkIdle();
     }
@@ -295,7 +329,9 @@ function bootstrapNexus() {
   function loadGeneratedDataset(datasetKey, seed) {
     const rows = buildDatasetRows(datasetKey, seed);
     const col = toColumnar(rows);
-    store.patch({ datasetKey, seed, customName: null, columnar: col }, 'dataset');
+    store.patch({ datasetKey, seed, customName: null, importReport: null, columnar: col }, 'dataset');
+    results.importReport = null;
+    renderImportReportDom(null);
     const inpSeed = document.getElementById('inpSeed');
     if (inpSeed) inpSeed.value = String(seed);
     populateFilterDropdowns(store.getState());
@@ -306,7 +342,7 @@ function bootstrapNexus() {
   function exportFilteredCsv() {
     const st = store.getState();
     const table = st.columnar;
-    const indices = filterIndices(table, st.filters);
+    const indices = filterIndices(table, st.filters, null, { calendar: st.calendar });
     const headers = ['Periodo', 'Anio', 'Trimestre', 'Unidad', 'Region', 'Segmento', 'Volumen_Q', 'Tarifa_USD', 'Ingresos_Reales', 'Presupuesto', 'COGS', 'OPEX', 'EBITDA', 'Flujo_Caja_Libre'];
     const lines = [headers.join(',')];
     for (let k = 0; k < indices.length; k += 1) {
@@ -341,13 +377,24 @@ function bootstrapNexus() {
     const box = document.getElementById('csvMapperBox');
     if (!box) return;
     box.style.display = 'grid';
-    box.innerHTML = suggested.map((md) => {
-      const opts = '<option value="__NONE__">(Auto-estimar)</option>' + headers.map((h) => (
+    const fieldsHtml = suggested.map((md) => {
+      const opts = '<option value="__NONE__">(Sin columna / Derivar)</option>' + headers.map((h) => (
         `<option value="${esc(h)}"${h === md.guess ? ' selected' : ''}>${esc(h)}</option>`
       )).join('');
       return `<div class="nx-field"><label class="nx-label" for="${md.id}">${esc(md.label)}</label>` +
         `<select class="nx-select" id="${md.id}">${opts}</select></div>`;
-    }).join('') +
+    }).join('');
+    const optsHtml =
+      '<div class="nx-field"><label class="nx-label" for="mapDecimal">Formato Decimal</label>' +
+      '<select class="nx-select" id="mapDecimal">' +
+      '<option value="auto" selected>Auto-detectar (. / ,)</option>' +
+      '<option value="dot">Punto decimal (1,234.56)</option>' +
+      '<option value="comma">Coma decimal (1.234,56)</option>' +
+      '</select></div>' +
+      '<div class="nx-field"><label class="nx-label" for="mapCostSplit">Reparto Costo COGS (%)</label>' +
+      '<input type="number" class="nx-input" id="mapCostSplit" min="5" max="95" value="58" /></div>';
+
+    box.innerHTML = fieldsHtml + optsHtml +
       `<div class="nx-field" style="justify-content:flex-end;"><button type="button" class="nx-btn nx-btn-gold" id="btnApplyCsvMap">${SVG_ICONS.check}<span>Cargar Registros en el Tablero (${rowCount.toLocaleString('en-US')} filas)</span></button></div>`;
   }
 
@@ -360,14 +407,14 @@ function bootstrapNexus() {
     if (/\.json$/i.test(file.name)) {
       showToast(`JSON leído (${rowCount} registros). Confirma columnas.`);
     } else {
-      showToast(`CSV leído (${rowCount} filas). Haz clic en Inyectar CSV.`);
+      showToast(`CSV leído (${rowCount} filas). Haz clic en Cargar Registros.`);
     }
   }
 
   async function applyMappedCsv() {
-    const readVal = (id) => {
+    const readVal = (id, def = '__NONE__') => {
       const el = document.getElementById(id);
-      return el ? el.value : '__NONE__';
+      return el ? el.value : def;
     };
     const mapping = {
       mapDate: readVal('mapDate'),
@@ -378,16 +425,24 @@ function bootstrapNexus() {
       mapCost: readVal('mapCost'),
       mapQty: readVal('mapQty')
     };
+    const decimal = readVal('mapDecimal', 'auto');
+    const splitPct = parseFloat(readVal('mapCostSplit', '58'));
+    const costSplit = Number.isFinite(splitPct) ? splitPct / 100 : 0.58;
 
-    const res = await trackPending(() => client.applyMapping(mapping));
+    const res = await trackPending(() => client.applyMapping(mapping, { decimal, costSplit }));
     if (!res || res.cancelled || !res.result) return;
 
     const col = hydrateColumnar(res.result.columnar);
+    const report = res.result.report || null;
+    results.importReport = report;
     store.patch({
       datasetKey: 'CUSTOM',
       columnar: col,
+      importReport: report,
       filters: { year: 'ALL', quarter: 'ALL', region: 'ALL', segment: 'ALL', unit: 'ALL' }
     }, 'csv-applied');
+
+    renderImportReportDom(report);
 
     const selDs = document.getElementById('selDataset');
     if (selDs) {
@@ -403,11 +458,10 @@ function bootstrapNexus() {
     populateFilterDropdowns(store.getState());
     renderFooter(store.getState());
     switchTab('view-bi');
-    showToast('Archivo CSV cargado en los 5 módulos analíticos');
+    showToast(`CSV cargado (${report?.validRows?.toLocaleString('en-US') || col.length} válidas)`);
   }
 
   function initEvents() {
-    // Tabs delegation
     const tabsEl = document.querySelector('.nx-tabs');
     if (tabsEl) {
       tabsEl.addEventListener('click', (e) => {
@@ -416,7 +470,16 @@ function bootstrapNexus() {
       });
     }
 
-    // Select slicers
+    const selCal = document.getElementById('selCalendar');
+    if (selCal) {
+      selCal.addEventListener('change', () => {
+        store.patch({ calendar: selCal.value }, 'calendar');
+        store.patchNested('filters', { year: 'ALL', quarter: 'ALL' }, 'calendar-reset');
+        populateFilterDropdowns(store.getState());
+        refreshAll({ measureFilter: true });
+      });
+    }
+
     for (const [id, key] of [['selYear', 'year'], ['selQuarter', 'quarter'], ['selRegion', 'region'], ['selSegment', 'segment']]) {
       const el = document.getElementById(id);
       if (el) {
@@ -427,7 +490,6 @@ function bootstrapNexus() {
       }
     }
 
-    // Unit pills delegation
     const unitPills = document.getElementById('unitPills');
     if (unitPills) {
       unitPills.addEventListener('click', (e) => {
@@ -437,7 +499,6 @@ function bootstrapNexus() {
       });
     }
 
-    // Clear filters button delegation
     const strip = document.getElementById('activeFilterStrip');
     if (strip) {
       strip.addEventListener('click', (e) => {
@@ -449,7 +510,6 @@ function bootstrapNexus() {
       });
     }
 
-    // Dataset selector
     const selDs = document.getElementById('selDataset');
     if (selDs) {
       selDs.addEventListener('change', () => {
@@ -462,7 +522,6 @@ function bootstrapNexus() {
       });
     }
 
-    // Seed controls
     const applySeedValue = (raw) => {
       const nextSeed = Math.max(1, parseInt(raw, 10) || DEFAULT_SEED) >>> 0;
       const safeSeed = nextSeed || DEFAULT_SEED;
@@ -499,7 +558,6 @@ function bootstrapNexus() {
       });
     }
 
-    // Theme & Print & Exports
     const btnTheme = document.getElementById('btnToggleTheme');
     if (btnTheme) {
       btnTheme.addEventListener('click', () => {
@@ -515,16 +573,13 @@ function bootstrapNexus() {
 
     const btnPrint = document.getElementById('btnPrint');
     if (btnPrint) btnPrint.addEventListener('click', () => window.print());
-
     const btnExp = document.getElementById('btnExportCsv');
     if (btnExp) btnExp.addEventListener('click', exportFilteredCsv);
     const btnExp2 = document.getElementById('btnExportCsv2');
     if (btnExp2) btnExp2.addEventListener('click', exportFilteredCsv);
-
     const btnTpl = document.getElementById('btnDownloadTemplate');
     if (btnTpl) btnTpl.addEventListener('click', downloadSampleTemplateCsv);
 
-    // BI Table row click & sort delegation
     const tbBi = document.getElementById('tbBiUnits');
     if (tbBi) {
       tbBi.addEventListener('click', (e) => {
@@ -544,22 +599,25 @@ function bootstrapNexus() {
       });
     }
 
-    // Lab Controls
-    for (const id of ['labMetric', 'labHorizon', 'labCi', 'labZThresh']) {
+    // Analytics Lab controls (incl. #labModel, #inpBootSeed, #selRegModel)
+    const updateLab = () => {
+      const bsRaw = parseInt(document.getElementById('inpBootSeed')?.value || String(DEFAULT_BOOT_SEED), 10);
+      store.patch({
+        lab: {
+          metric: document.getElementById('labMetric')?.value || 'revReal',
+          horizon: parseInt(document.getElementById('labHorizon')?.value || '12', 10),
+          ci: parseFloat(document.getElementById('labCi')?.value || '0.95'),
+          zThresh: parseFloat(document.getElementById('labZThresh')?.value || '3.0')
+        },
+        forecastModel: document.getElementById('labModel')?.value || 'auto',
+        bootSeed: Number.isFinite(bsRaw) && bsRaw > 0 ? bsRaw : DEFAULT_BOOT_SEED,
+        regModel: document.getElementById('selRegModel')?.value || 'simple'
+      }, 'lab');
+      refreshAll();
+    };
+    for (const id of ['labMetric', 'labHorizon', 'labCi', 'labZThresh', 'labModel', 'inpBootSeed', 'selRegModel']) {
       const el = document.getElementById(id);
-      if (el) {
-        el.addEventListener('change', () => {
-          store.patch({
-            lab: {
-              metric: document.getElementById('labMetric')?.value || 'revReal',
-              horizon: parseInt(document.getElementById('labHorizon')?.value || '12', 10),
-              ci: parseFloat(document.getElementById('labCi')?.value || '0.95'),
-              zThresh: parseFloat(document.getElementById('labZThresh')?.value || '2.1')
-            }
-          }, 'lab');
-          refreshAll();
-        });
-      }
+      if (el) el.addEventListener('change', updateLab);
     }
 
     // What-If Sliders
@@ -572,39 +630,85 @@ function bootstrapNexus() {
         const lbl = document.getElementById(lblId);
         if (lbl) lbl.textContent = (showPlus && v > 0 ? '+' : '') + v.toFixed(key === 'elast' ? 2 : 1) + suffix;
         const st = store.getState();
-        renderWhatIfDeterministicSync(st.columnar, filterIndices(st.columnar, st.filters), st);
+        renderWhatIfDeterministicSync(st.columnar, filterIndices(st.columnar, st.filters, null, { calendar: st.calendar }), st);
         mcDebounceQueued = true;
         debouncedSliderMc();
       });
     }
 
-    // What-If MC Controls (iterations + seed)
+    // What-If MC & DCF & Scenario Controls
+    const triggerWhatIf = () => {
+      debouncedSliderMc.cancel();
+      mcDebounceQueued = false;
+      const st = store.getState();
+      if (st.activeTab === 'view-whatif') {
+        renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics, results);
+      }
+    };
+
     const selMcIter = document.getElementById('selMcIter');
     if (selMcIter) {
       selMcIter.addEventListener('change', () => {
-        debouncedSliderMc.cancel();
-        mcDebounceQueued = false;
         store.patch({ mcIterations: parseInt(selMcIter.value, 10) || 2000 }, 'mc-iter');
-        const st = store.getState();
-        if (st.activeTab === 'view-whatif') {
-          renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics);
-        }
+        triggerWhatIf();
       });
     }
     const inpMcSeed = document.getElementById('inpMcSeed');
     if (inpMcSeed) {
       inpMcSeed.value = String(store.getState().mcSeed);
       inpMcSeed.addEventListener('change', () => {
-        debouncedSliderMc.cancel();
-        mcDebounceQueued = false;
         const nextMc = parseInt(inpMcSeed.value, 10);
         const safeMc = Number.isFinite(nextMc) && nextMc > 0 ? nextMc : DEFAULT_MC_SEED;
         inpMcSeed.value = String(safeMc);
         store.patch({ mcSeed: safeMc }, 'mc-seed');
+        triggerWhatIf();
+      });
+    }
+    for (const [id, key] of [['selMcDist', 'mcDist'], ['selMcSampling', 'mcSampling'], ['selMcCorr', 'mcCorr']]) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('change', () => {
+          store.patch({ [key]: el.value }, key);
+          triggerWhatIf();
+        });
+      }
+    }
+    for (const [id, dcfKey] of [['inpTax', 'tax'], ['inpCapex', 'capex'], ['inpDa', 'da'], ['inpG5', 'g5'], ['inpGTerm', 'gTerm']]) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('change', () => {
+          const val = parseFloat(el.value);
+          if (Number.isFinite(val)) {
+            store.patchNested('dcf', { [dcfKey]: val }, 'dcf');
+            triggerWhatIf();
+          }
+        });
+      }
+    }
+
+    const btnSaveScen = document.getElementById('btnSaveScenario');
+    const inpScenName = document.getElementById('inpScenarioName');
+    if (btnSaveScen) {
+      btnSaveScen.addEventListener('click', () => {
         const st = store.getState();
-        if (st.activeTab === 'view-whatif') {
-          renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics);
-        }
+        const name = inpScenName?.value || '';
+        saveScenario(
+          name,
+          { ...st.whatIf, ...st.dcf, mcDist: st.mcDist, mcSampling: st.mcSampling, mcCorr: st.mcCorr },
+          results.lastSimSummary || { ebitda: 0, ev: 0, probBeat: 0, var95: 0 }
+        );
+        if (inpScenName) inpScenName.value = '';
+        renderSavedScenariosDom();
+        showToast('Escenario guardado en comparación local');
+      });
+    }
+    const tbScen = document.getElementById('tbScenarios');
+    if (tbScen) {
+      tbScen.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-del-scenario]');
+        if (!btn) return;
+        deleteScenario(btn.getAttribute('data-del-scenario'));
+        renderSavedScenariosDom();
       });
     }
 
@@ -615,8 +719,8 @@ function bootstrapNexus() {
       store.patch({ whatIf: { ...vals } }, 'preset');
       syncSliderDomFromState(vals);
       const st = store.getState();
-      renderWhatIfDeterministicSync(st.columnar, filterIndices(st.columnar, st.filters), st);
-      renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics);
+      renderWhatIfDeterministicSync(st.columnar, filterIndices(st.columnar, st.filters, null, { calendar: st.calendar }), st);
+      renderWhatIfAsync(st, client, ensureECharts, registry, trackPending, metrics, results);
       showToast('Escenario aplicado: ' + label);
     };
 
@@ -634,7 +738,7 @@ function bootstrapNexus() {
     if (pivGrp) {
       pivGrp.addEventListener('change', () => {
         store.patchNested('pivot', { groupBy: pivGrp.value }, 'pivot-group');
-        renderExplorerView(store.getState(), client, trackPending);
+        renderExplorerView(store.getState(), client, trackPending, results);
       });
     }
     const pivSrch = document.getElementById('pivSearch');
@@ -653,7 +757,7 @@ function bootstrapNexus() {
         const c = th.getAttribute('data-col');
         const ps = store.getState().pivotSort;
         store.patch({ pivotSort: { col: c, asc: ps.col === c ? !ps.asc : false } }, 'pivot-sort');
-        renderExplorerView(store.getState(), client, trackPending);
+        renderExplorerView(store.getState(), client, trackPending, results);
       });
     }
 
@@ -694,7 +798,6 @@ function bootstrapNexus() {
       });
     }
 
-    // Hide back button when embedded in iframe
     if (window.self !== window.top) {
       const backBtn = document.getElementById('btnBackToPost');
       if (backBtn) backBtn.style.display = 'none';
@@ -706,6 +809,7 @@ function bootstrapNexus() {
     getState: () => store.getState(),
     whenIdle,
     metrics,
+    results,
     utils: { parseCsvText, suggestMapping, buildMappedColumnar }
   };
 

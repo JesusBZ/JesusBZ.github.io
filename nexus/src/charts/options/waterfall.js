@@ -44,7 +44,7 @@ function buildWaterfallSeriesData(items, pal, totalColor) {
   return { bases, bars };
 }
 
-function makeWaterfallOption(items, pal, totalColor, maxYHint = null) {
+export function makeWaterfallOption(items, pal, totalColor, maxYHint = null) {
   const { bases, bars } = buildWaterfallSeriesData(items, pal, totalColor);
 
   return {

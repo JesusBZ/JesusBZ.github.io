@@ -8,14 +8,22 @@ const CHART_IDS = [
   { tab: 'view-bi', id: 'cBiBubble' },
   { tab: 'view-pnl', id: 'cPnlWaterfall' },
   { tab: 'view-pnl', id: 'cPnlBridge' },
+  { tab: 'view-pnl', id: 'cPnlPvm' },
   { tab: 'view-analytics', id: 'cLabForecast' },
+  { tab: 'view-analytics', id: 'cLabDecomp' },
   { tab: 'view-analytics', id: 'cLabCorr' },
   { tab: 'view-analytics', id: 'cLabReg' },
+  { tab: 'view-analytics', id: 'cLabResid' },
+  { tab: 'view-analytics', id: 'cLabQq' },
   { tab: 'view-whatif', id: 'cSimTornado' },
-  { tab: 'view-whatif', id: 'cSimMonteCarlo' }
+  { tab: 'view-whatif', id: 'cSimMonteCarlo' },
+  { tab: 'view-whatif', id: 'cSimCdf' },
+  { tab: 'view-whatif', id: 'cSimConv' },
+  { tab: 'view-whatif', id: 'cSimSpider' },
+  { tab: 'view-whatif', id: 'cSimHeat' }
 ];
 
-test('smoke test: 11 ECharts canvases, zero console errors, transparency/footer, deferred GA4, seed URL reproducibility, downloads & iframe', async ({ page, gaRequests }) => {
+test('smoke test: 19 ECharts canvases, zero console errors, transparency/footer, deferred GA4, seed URL reproducibility, downloads & iframe', async ({ page, gaRequests }) => {
   const consoleErrors = [];
   const pageErrors = [];
   const externalRequests = [];
@@ -41,7 +49,7 @@ test('smoke test: 11 ECharts canvases, zero console errors, transparency/footer,
   const tagText = await page.locator('#dataTransparencyTag').innerText();
   expect(tagText).toContain('Datos paramétricos simulados; no son cifras reportadas por Walmart');
   const footerText = await page.locator('#nxFooter').innerText();
-  expect(footerText).toContain('wmt-param-v1');
+  expect(footerText).toContain('wmt-param-v2');
   expect(footerText).toContain('2026-12-11');
   expect(footerText).toContain('20261121');
 

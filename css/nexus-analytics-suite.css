@@ -941,3 +941,180 @@ input[type="range"].nx-range {
   .nx-topbar .nx-actions, .nx-slicer-bar { display: none !important; }
 }
 
+/* ============================================================================
+   FASE 2: INSIGHTS, TABLAS COMPACTAS, WC/DUPONT, DCF Y REPORTE DE IMPORTACIÓN
+   ============================================================================ */
+.nx-data-note {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-left: 0.35rem;
+}
+
+.nx-insights {
+  margin-bottom: 0.75rem;
+}
+
+.nx-insights-hdr {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: 0.35rem;
+}
+
+.nx-insight-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.45rem;
+}
+
+.nx-insight-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.nx-insight-badge {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.12rem 0.4rem;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.nx-insight-item.sev-good { border-left: 3px solid var(--emerald); }
+.nx-insight-item.sev-good .nx-insight-badge { background: rgba(16, 185, 129, 0.16); color: var(--emerald); }
+.nx-insight-item.sev-info { border-left: 3px solid var(--sky); }
+.nx-insight-item.sev-info .nx-insight-badge { background: rgba(56, 189, 248, 0.16); color: var(--sky); }
+.nx-insight-item.sev-warn { border-left: 3px solid var(--gold); }
+.nx-insight-item.sev-warn .nx-insight-badge { background: rgba(184, 149, 90, 0.18); color: var(--gold); }
+.nx-insight-item.sev-risk { border-left: 3px solid var(--rose); }
+.nx-insight-item.sev-risk .nx-insight-badge { background: rgba(244, 63, 94, 0.16); color: var(--rose); }
+
+[data-theme="light"] .nx-insight-item.sev-good .nx-insight-badge { color: #047857; }
+[data-theme="light"] .nx-insight-item.sev-info .nx-insight-badge { color: #0369a1; }
+[data-theme="light"] .nx-insight-item.sev-warn .nx-insight-badge { color: #855c18; }
+[data-theme="light"] .nx-insight-item.sev-risk .nx-insight-badge { color: #be123c; }
+
+.nx-table-sm th, .nx-table-sm td {
+  padding: 0.36rem 0.5rem;
+  font-size: 0.74rem;
+}
+
+.nx-dcf-inputs {
+  margin-top: 0.75rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 0.45rem;
+}
+
+.nx-summary-strip, .nx-summary-inline {
+  margin-top: 0.55rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 1.1rem;
+  font-size: 0.76rem;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.nx-scenario-save {
+  margin-top: 0.65rem;
+  display: flex;
+  gap: 0.45rem;
+}
+
+.nx-scenario-save .nx-input { flex: 1; }
+
+.nx-btn-sm {
+  padding: 0.2rem 0.45rem;
+  font-size: 0.7rem;
+}
+
+.nx-warn-list {
+  margin: 0.45rem 0 0;
+  padding-left: 1.15rem;
+  font-size: 0.75rem;
+  color: var(--gold);
+}
+
+.nx-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.nx-mini-stat {
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.03));
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 0.45rem 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.nx-mini-stat span {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.nx-mini-stat strong {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.nx-mini-note {
+  grid-column: 1 / -1;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.nx-import-report {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  font-size: 0.77rem;
+}
+
+.nx-import-report-title {
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+  color: var(--gold);
+}
+
+.nx-import-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.2rem;
+  font-family: var(--font-mono);
+  margin-bottom: 0.3rem;
+}
+
+.nx-import-derived {
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 720px) {
+  .nx-stats-grid { grid-template-columns: repeat(2, 1fr); }
+}
+

@@ -1,10 +1,11 @@
 const NUM_COLS = [
   'qty', 'qtyBgt', 'price', 'priceBgt', 'discPct', 'discountAmt', 'revGross', 'mktSpend',
   'revReal', 'revBudget', 'cogsReal', 'cogsBudget', 'opexReal', 'opexBudget',
-  'ebitdaReal', 'ebitdaBudget', 'taxCapex', 'fcfReal'
+  'ebitdaReal', 'ebitdaBudget', 'taxCapex', 'fcfReal',
+  'revGrossBudget', 'discountBudget', 'mktBudget', 'sgaBudget', 'arBal', 'invBal', 'apBal'
 ];
 
-const CAT_COLS = ['year', 'quarter', 'ym', 'monthShort', 'unit', 'region', 'segment'];
+const CAT_COLS = ['year', 'quarter', 'calYear', 'calQuarter', 'ym', 'monthShort', 'unit', 'region', 'segment'];
 
 function createDictEncoder() {
   const map = new Map();
@@ -40,6 +41,7 @@ export function createEmptyColumnar() {
   return {
     length: 0,
     monthIdx: new Uint8Array(0),
+    fiscalMonth: new Uint8Array(0),
     codes,
     dicts,
     revMaps,
@@ -58,6 +60,7 @@ export function toColumnar(rows) {
     codes[c] = new Uint32Array(n);
   }
   const monthIdx = new Uint8Array(n);
+  const fiscalMonth = new Uint8Array(n);
   const cols = {};
   for (const c of NUM_COLS) {
     cols[c] = new Float64Array(n);
@@ -66,8 +69,11 @@ export function toColumnar(rows) {
   for (let i = 0; i < n; i += 1) {
     const r = rows[i];
     monthIdx[i] = (r.monthIdx || 0) & 0xff;
+    fiscalMonth[i] = (r.fiscalMonth || 0) & 0xff;
     codes.year[i] = encoders.year.encode(r.year);
     codes.quarter[i] = encoders.quarter.encode(r.quarter);
+    codes.calYear[i] = encoders.calYear.encode(r.calYear || r.year);
+    codes.calQuarter[i] = encoders.calQuarter.encode(r.calQuarter || r.quarter);
     codes.ym[i] = encoders.ym.encode(r.ym);
     codes.monthShort[i] = encoders.monthShort.encode(r.monthShort);
     codes.unit[i] = encoders.unit.encode(r.unit);
@@ -91,13 +97,14 @@ export function toColumnar(rows) {
     revMaps[c] = m;
   }
 
-  return { length: n, monthIdx, codes, dicts, revMaps, cols };
+  return { length: n, monthIdx, fiscalMonth, codes, dicts, revMaps, cols };
 }
 
 export function serializeColumnar(table) {
   return {
     length: table.length,
     monthIdx: table.monthIdx,
+    fiscalMonth: table.fiscalMonth,
     codes: table.codes,
     dicts: table.dicts,
     cols: table.cols
@@ -118,6 +125,7 @@ export function hydrateColumnar(payload) {
   return {
     length: payload.length,
     monthIdx: payload.monthIdx,
+    fiscalMonth: payload.fiscalMonth || new Uint8Array(payload.length),
     codes: payload.codes,
     dicts: payload.dicts,
     revMaps,
@@ -139,20 +147,24 @@ export function getAllIndices(table) {
   return cached;
 }
 
-export function filterIndices(table, filters = {}, ignoreKey = null) {
+export function filterIndices(table, filters = {}, ignoreKey = null, opts = { calendar: 'fiscal' }) {
   const n = table ? table.length : 0;
   if (n === 0) return new Int32Array(0);
 
-  const checkKey = (key) => {
-    if (ignoreKey === key) return -1;
-    const val = filters[key];
+  const isCal = (opts?.calendar || 'fiscal') === 'calendar';
+  const yCol = isCal ? 'calYear' : 'year';
+  const qCol = isCal ? 'calQuarter' : 'quarter';
+
+  const checkKey = (filterKey, colName = filterKey) => {
+    if (ignoreKey === filterKey) return -1;
+    const val = filters[filterKey];
     if (!val || val === 'ALL') return -1;
-    const code = table.revMaps[key]?.get(val);
+    const code = table.revMaps[colName]?.get(val);
     return code === undefined ? -2 : code;
   };
 
-  const yCode = checkKey('year');
-  const qCode = checkKey('quarter');
+  const yCode = checkKey('year', yCol);
+  const qCode = checkKey('quarter', qCol);
   const rCode = checkKey('region');
   const sCode = checkKey('segment');
   const uCode = checkKey('unit');
@@ -169,8 +181,8 @@ export function filterIndices(table, filters = {}, ignoreKey = null) {
   }
   const out = scratchFilterBuf;
   let count = 0;
-  const yc = table.codes.year;
-  const qc = table.codes.quarter;
+  const yc = table.codes[yCol];
+  const qc = table.codes[qCol];
   const rc = table.codes.region;
   const sc = table.codes.segment;
   const uc = table.codes.unit;
@@ -204,7 +216,10 @@ export function createEmptyAgg() {
     qty: 0, qtyBgt: 0, revGross: 0, discountAmt: 0, mktSpend: 0,
     revReal: 0, revBudget: 0, cogsReal: 0, cogsBudget: 0,
     opexReal: 0, opexBudget: 0, ebitdaReal: 0, ebitdaBudget: 0,
-    taxCapex: 0, fcfReal: 0, n: 0
+    taxCapex: 0, fcfReal: 0,
+    revGrossBudget: 0, discountBudget: 0, mktBudget: 0, sgaBudget: 0,
+    arBal: 0, invBal: 0, apBal: 0,
+    n: 0
   });
 }
 
@@ -217,6 +232,8 @@ export function aggregateColumnar(table, indices = null) {
   let revReal = 0, revBudget = 0, cogsReal = 0, cogsBudget = 0;
   let opexReal = 0, opexBudget = 0, ebitdaReal = 0, ebitdaBudget = 0;
   let taxCapex = 0, fcfReal = 0;
+  let revGrossBudget = 0, discountBudget = 0, mktBudget = 0, sgaBudget = 0;
+  let arBal = 0, invBal = 0, apBal = 0;
 
   const c = table.cols;
   if (indices) {
@@ -237,6 +254,13 @@ export function aggregateColumnar(table, indices = null) {
       ebitdaBudget += c.ebitdaBudget[i];
       taxCapex += c.taxCapex[i];
       fcfReal += c.fcfReal[i];
+      revGrossBudget += c.revGrossBudget[i];
+      discountBudget += c.discountBudget[i];
+      mktBudget += c.mktBudget[i];
+      sgaBudget += c.sgaBudget[i];
+      arBal += c.arBal[i];
+      invBal += c.invBal[i];
+      apBal += c.apBal[i];
     }
   } else {
     for (let i = 0; i < len; i += 1) {
@@ -255,6 +279,13 @@ export function aggregateColumnar(table, indices = null) {
       ebitdaBudget += c.ebitdaBudget[i];
       taxCapex += c.taxCapex[i];
       fcfReal += c.fcfReal[i];
+      revGrossBudget += c.revGrossBudget[i];
+      discountBudget += c.discountBudget[i];
+      mktBudget += c.mktBudget[i];
+      sgaBudget += c.sgaBudget[i];
+      arBal += c.arBal[i];
+      invBal += c.invBal[i];
+      apBal += c.apBal[i];
     }
   }
 
@@ -262,7 +293,10 @@ export function aggregateColumnar(table, indices = null) {
     qty, qtyBgt, revGross, discountAmt, mktSpend,
     revReal, revBudget, cogsReal, cogsBudget,
     opexReal, opexBudget, ebitdaReal, ebitdaBudget,
-    taxCapex, fcfReal, n: len
+    taxCapex, fcfReal,
+    revGrossBudget, discountBudget, mktBudget, sgaBudget,
+    arBal, invBal, apBal,
+    n: len
   });
 }
 
@@ -288,7 +322,10 @@ export function groupByColumnar(table, indices, groupKey) {
         qty: 0, qtyBgt: 0, revGross: 0, discountAmt: 0, mktSpend: 0,
         revReal: 0, revBudget: 0, cogsReal: 0, cogsBudget: 0,
         opexReal: 0, opexBudget: 0, ebitdaReal: 0, ebitdaBudget: 0,
-        taxCapex: 0, fcfReal: 0, n: 0
+        taxCapex: 0, fcfReal: 0,
+        revGrossBudget: 0, discountBudget: 0, mktBudget: 0, sgaBudget: 0,
+        arBal: 0, invBal: 0, apBal: 0,
+        n: 0
       };
       groups[code] = g;
       order.push(g);
@@ -308,6 +345,13 @@ export function groupByColumnar(table, indices, groupKey) {
     g.ebitdaBudget += c.ebitdaBudget[i];
     g.taxCapex += c.taxCapex[i];
     g.fcfReal += c.fcfReal[i];
+    g.revGrossBudget += c.revGrossBudget[i];
+    g.discountBudget += c.discountBudget[i];
+    g.mktBudget += c.mktBudget[i];
+    g.sgaBudget += c.sgaBudget[i];
+    g.arBal += c.arBal[i];
+    g.invBal += c.invBal[i];
+    g.apBal += c.apBal[i];
     g.n += 1;
   }
 
@@ -327,7 +371,10 @@ export function extractRow(table, i) {
   return {
     year: table.dicts.year[table.codes.year[i]],
     quarter: table.dicts.quarter[table.codes.quarter[i]],
+    calYear: table.dicts.calYear[table.codes.calYear[i]],
+    calQuarter: table.dicts.calQuarter[table.codes.calQuarter[i]],
     monthIdx: table.monthIdx[i],
+    fiscalMonth: table.fiscalMonth[i],
     ym: table.dicts.ym[table.codes.ym[i]],
     monthShort: table.dicts.monthShort[table.codes.monthShort[i]],
     unit: table.dicts.unit[table.codes.unit[i]],
@@ -350,7 +397,14 @@ export function extractRow(table, i) {
     ebitdaReal: c.ebitdaReal[i],
     ebitdaBudget: c.ebitdaBudget[i],
     taxCapex: c.taxCapex[i],
-    fcfReal: c.fcfReal[i]
+    fcfReal: c.fcfReal[i],
+    revGrossBudget: c.revGrossBudget[i],
+    discountBudget: c.discountBudget[i],
+    mktBudget: c.mktBudget[i],
+    sgaBudget: c.sgaBudget[i],
+    arBal: c.arBal[i],
+    invBal: c.invBal[i],
+    apBal: c.apBal[i]
   };
 }
 

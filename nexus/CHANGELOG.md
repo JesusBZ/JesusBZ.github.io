@@ -1,5 +1,37 @@
 # Changelog — Nexus Quant FP&A Suite (`nexus/`)
 
+## [Fase 2] — 2026-12-11 (`feature/nexus-phase-2`)
+
+### Calendario Fiscal, PVM y Comparativas
+- Corrección de esquema a `DATA_SCHEMA_VERSION = "wmt-param-v2"` (`NEXUS_VERSION = "phase-2-v20261211b"`): 36 meses continuos de febrero de 2023 a enero de 2026 (`FY2024`–`FY2026`) respetando el cierre fiscal de Walmart al 31 de enero (`FY = añoCalendario + 1` para feb–dic), además de un selector `#selCalendar` para alternar entre vista fiscal (`Feb–Ene`) y año calendario (`Ene–Dic`) y rotulación explícita de granularidad mensual simulada.
+- Descomposición **PVM de 3 factores** (Volumen $\Delta Q$, Mix de unidades y Tarifa neta $\Delta P$) exacta sobre ingresos y puente de variación de **EBITDA en 7 barras** basado en margen de contribución por unidad (`nexus/src/calc/variance.js`), sustituyendo el factor heurístico de Fase 1.
+- Comparativas temporales (`nexus/src/calc/periods.js`) en tablas cruzadas (`Mes`, `MoM %`, `YoY %`, `QTD`, `YTD`, `LTM`, `Ppto YTD`, `Forecast YTD Holt-Winters` fuera de muestra y `Real vs Ppto`), ejecutadas asíncronamente en el Web Worker (`RUN_COMPARATIVES`) fuera de la ruta síncrona de filtros.
+
+### Pronóstico, Backtest, Anomalías y Diagnóstico MCO
+- Reescritura del módulo Holt-Winters según Hyndman & Athanasopoulos (FPP) con optimización Nelder-Mead por SSE y selección automática por AIC (`auto`, `add`, `mul`), líneas base (`Naive`, `Seasonal Naive m=12`, `MA3`), backtest de origen móvil (`MAPE`, `sMAPE`, `MASE`), intervalos predictivos por bootstrap de residuos (`bootSeed = 20261211`) y descomposición clásica `2×12` MA con extrapolación lineal (`nexus/src/calc/forecast/*`).
+  - *Nota técnica documentada (`statsmodels 0.14.0`):* se verificó que `ExponentialSmoothing.forecast(12)` presenta un desfase de índice en `h = 12` (`season[-13]` en lugar de `season[-1]`), mientras coincide a `< 1e-6` para `h = 1..11` y `fittedvalues`. La implementación en JS sigue la recursión estándar de FPP y se valida mediante `fixedForecastTextbook12` en `nexus/tools/fixtures/make_fixtures.py`.
+- Eliminación del piso artificial de `0.02` en `Z-MAD`; comparación paralela con **IQR** y **GESD** (`statsmodels`/`scipy`), más explicación automática de drivers por unidad y región (`nexus/src/calc/anomalies.js`).
+- Regresión MCO simple (`EBITDA ~ Ingresos`) y multivariante (`EBITDA ~ Q + Tarifa + Mkt`) con errores estándar, estadísticos $t$, p-valores, IC 95%, $R^2$ ajustado, **Durbin-Watson**, **Breusch-Pagan**, **Jarque-Bera**, distancia de **Cook**, Q-Q plot, matriz de correlación con significancia (`*`/`**`/`***`) y advertencias automáticas (`nexus/src/calc/stats/ols.js`).
+
+### Monte Carlo Correlado, Sensibilidad, DCF, Liquidez, DuPont e Insights
+- Elasticidad constante en escenarios (`qMult = max(0.2, (1 + dQ) * max(0.2, 1 + dP)^ε)`), gráfico Spider ±20%, mapa de calor 9×9 ($\Delta P \times \Delta Q$), punto de equilibrio y apalancamiento operativo **DOL**, más guardado/comparación local de hasta 8 escenarios (`nexus.scenarios.v1`).
+- Simulación estocástica con cópula gaussiana por factorización de **Cholesky** (`base`, `indep`, `stress`), muestreo **Monte Carlo** y **Latin Hypercube (LHS)**, marginales configurables (`Normal truncada ±3σ`, `Lognormal`, `Triangular`), FDA acumulada (CDF) y diagnóstico de convergencia (`relHalfWidthPct < 0.5%`). Por el apalancamiento del margen EBITDA (~10% de ingresos), `N = 2,000` arroja un semiancho IC 95% cercano a `±1.8%` (marcado honestamente como *"No convergido (<0,5%) — aumente iteraciones"* hasta ampliar a iteraciones mayores).
+- Valoración **DCF 5 años + Valor Terminal Gordon** (`g∞ < WACC`), días de Capital de Trabajo (`DSO`, `DIO`, `DPO`, `CCC` + comparativa 12M previos) y descomposición **DuPont ROE** en 3 factores (`nexus/src/calc/{valuation,liquidity,dupont}.js`).
+- Importador CSV/JSON transparente (`nexus/src/import/{numbers,mapper}.js`) con soporte decimal multi-idioma (`1.234,56`, `1,234.56`, paréntesis negativos, signo menos Unicode), exclusión sin imputación silenciosa de fechas o ingresos inválidos, reparto configurable `costSplit` (58% por defecto) y reporte `#importReport`.
+- Motor de **Insights deterministas trazables** (`nexus/src/calc/insights.js`) que entrega 3 a 5 hallazgos verificables por módulo.
+- Ampliación de **11 a 19 gráficos ECharts Canvas**, consolidando las 5 pestañas en [`FinancialDashboard.htm`](../FinancialDashboard.htm).
+
+### Verificación y Métricas Medidas (Fase 2)
+- **Pruebas unitarias (`npm test`):** `30 / 30` aprobadas contra fixtures offline generados con Python (`numpy`, `scipy`, `statsmodels 0.14.0`), con **98.03% de cobertura de líneas** en `nexus/src/{core,data,calc,import}`.
+- **Pruebas E2E Playwright (`npm run e2e`):** `perf.spec.mjs`, `phase2.spec.mjs` y `smoke.spec.mjs` aprobadas (`19` `<canvas>` activos, `0` errores de consola/página, filtro en `100,000` filas con **`p50 = 3.30 ms`**, **`p95 = 11.30 ms`** (`max = 11.60 ms`), `MC 2,000 = 7.00 ms`, `MC 10,000 = 25.8 ms` con `20` eventos de progreso y `0` long tasks `> 50 ms`).
+- **Lighthouse móvil (`phase2` vs `phase1` vs `baseline-legacy`):**
+  - Performance: `38` → `89` → **`88`** (`FCP 1.3 s`, `LCP 1.8 s`, `TBT 460 ms`, `CLS 0.037`, `SI 1.9 s`).
+  - Accessibility: `91` → `92` → **`92`**.
+  - Best Practices: `96` → `96` → **`96`**.
+  - SEO: `92` → `100` → **`100`**.
+
+---
+
 ## [Fase 1] — 2026-12-11 (`feature/nexus-phase-1`)
 
 ### Arquitectura y Modularización
@@ -8,7 +40,7 @@
 - Conservación íntegra de los 5 módulos analíticos, metas SEO/Open Graph/JSON-LD, canonical URL, botones de exportación (`#btnExportCsv`, `#btnExportCsv2`, `#btnDownloadTemplate`), impresión PDF (`#btnPrint`) y comportamiento embebido en `Dashboard.html` (`#btnBackToPost`).
 
 ### Gráficos Canvas, Fuentes y Analítica Diferida
-- Migración de los 11 gráficos a **ECharts `5.6.0`** alojado localmente en `site_libs/echarts-5.6.0/echarts.min.js` con SRI (`sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss`), carga diferida y actualización incremental `{ replaceMerge: ['series'], lazyUpdate: true }`. `site_libs/plotly-main-1.52.2/` permanece intacto para otras páginas.
+- Migración de los 11 gráficos a **ECharts `5.6.0`** alojado localmente en `site_libs/echarts-5.6.0/echarts.min.js` con SRI (`sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss`), renderizado sobre `<canvas>`, cargado de forma diferida tras la pintura inicial de KPIs. `site_libs/plotly-main-1.52.2/` permanece intacto para otras páginas.
 - Tipografías variables *Plus Jakarta Sans* y *JetBrains Mono* auto-hospedadas en `fonts/nexus/` y cargadas mediante `css/nexus-fonts.css`.
 - Google Analytics 4 (`G-9M6MYPFL3M`) diferido hasta la primera interacción del usuario (`pointerdown`, `keydown`, `touchstart`, `scroll`).
 
@@ -17,17 +49,3 @@
 - Web Worker modular (`nexus/src/workers/compute.worker.js`) con cancelación *latest-wins* para Holt-Winters/Correlación/MCO, simulación Monte Carlo (2,000 y 10,000 iteraciones con barra `#mcProgress` y semilla configurable `#inpMcSeed`), tabla dinámica pivote y parser CSV RFC-4180 en streaming (`nexus/src/import/csv-parse.js`) sin los límites heredados de 2 MB y 15,000 filas.
 - Tabla virtualizada (`nexus/src/ui/vtable.js`) activada automáticamente en pivotes con más de 200 filas.
 - Etiqueta visible de transparencia (`#dataTransparencyTag`), selector de semilla del dataset (`#inpSeed` sincronizado con `?seed=`) y pie de página con versión de datos (`wmt-param-v1`), fecha (`2026-12-11`) y semilla.
-
-### Verificación y Métricas Medidas
-- **Pruebas unitarias (`npm test`):** `14 / 14` aprobadas contra fixtures independientes generados en Python (`numpy` / `scipy`), con **96.92% de cobertura de líneas** en `nexus/src/{core,data,calc,import}` (umbral mínimo: 90%).
-- **Paridad E2E (`tests/e2e/parity.spec.mjs`):** paridad exacta frente a `legacy-ui-snapshot.json` en los 5 escenarios (`default`, `year_2025`, `quarter_Q4`, `unit_grocery`, `region_us`) y las 5 pestañas (`pnl`, `analytics`, `whatifDefault` incluyendo VaR `$97.05M` / CVaR `$47.26M` / Prob `41.4%`, `whatifBullPreset` y `explorer`) en 2.4 s con 0 errores de consola o página.
-- **Pruebas de humo (`tests/e2e/smoke.spec.mjs`):** 11 contenedores `<canvas>` renderizados (`width > 0`), 0 peticiones externas antes de interacción (GA4 diferido comprobado tras clic), descargas CSV/plantilla válidas, reproducibilidad vía `?seed=123` y ocultación en `<iframe>` en 5.0 s.
-- **Presupuesto de rendimiento (`tests/e2e/perf.spec.mjs`):**
-  - Importación de 100,000 filas CSV y 20 alternancias medidas de `#selRegion` tras 2 iteraciones de calentamiento descartadas: **`p50 = 3.50 ms`**, **`p95 = 12.20 ms`** (presupuesto `< 100 ms`), `max = 15.60 ms`.
-  - Monte Carlo 2,000 iteraciones en Worker: **`3.10 ms`** (presupuesto `< 1000 ms`).
-  - Monte Carlo 10,000 iteraciones en Worker: **`7.80 ms`**, **20 eventos de progreso** (mínimo requerido: 5) y **0 long tasks > 50 ms**.
-- **Lighthouse móvil (`baseline-legacy` vs `phase1`):**
-  - Performance: `38` → **`89`** (FCP `7.0 s` → `1.2 s`, LCP `7.2 s` → `1.7 s`, TBT `960 ms` → `440 ms`, SI `7.0 s` → `1.6 s`, CLS `0` → `0.051`).
-  - Accessibility: `91` → **`92`**.
-  - Best Practices: `96` → **`96`**.
-  - SEO: `92` → **`100`**.

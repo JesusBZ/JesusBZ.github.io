@@ -5,9 +5,17 @@ import {
   groupByColumnar,
   hydrateColumnar
 } from '../data/columnar.js';
-import { computeAnalyticsSuite } from '../calc/forecast-legacy.js';
-import { computeTornadoLevers, evalScenario, runMonteCarloLegacy } from '../calc/scenario.js';
+import { fitBestHoltWinters } from '../calc/forecast/optimize.js';
+import { computeAnalyticsSuite } from '../calc/forecast/suite.js';
+import { computeComparatives } from '../calc/periods.js';
+import { computeTornadoLevers, evalScenario } from '../calc/scenario.js';
+import { runMonteCarlo } from '../calc/montecarlo/run.js';
+import { computeBreakevenAndDol, computeSpider, computeTwoWayHeatmap } from '../calc/sensitivity.js';
+import { computeWorkingCapital } from '../calc/liquidity.js';
+import { computeDcf } from '../calc/valuation.js';
+import { computeDupont } from '../calc/dupont.js';
 import { computePivot } from '../calc/pivot.js';
+import { insightsAnalytics, insightsExplorer, insightsWhatIf } from '../calc/insights.js';
 import { parseCsvStreamToArrays } from '../import/csv-parse.js';
 import { buildMappedColumnar, suggestMapping } from '../import/mapper.js';
 
@@ -92,34 +100,78 @@ export function createWorkerClient() {
     await Promise.resolve();
     if (isStale()) return { cancelled: true };
 
+    const calendar = payload?.calendar || 'fiscal';
+    const filters = payload?.filters || {};
+
     if (type === 'SET_DATASET') {
       inlineTable = hydrateColumnar(payload?.columnar);
       return { cancelled: false, result: { length: inlineTable.length } };
     }
+    if (type === 'RUN_COMPARATIVES') {
+      const noTime = { ...filters, year: 'ALL', quarter: 'ALL' };
+      const indicesNoTime = filterIndices(inlineTable, noTime, null, { calendar });
+      const forecastModel = payload?.forecastModel || 'auto';
+      const forecastFn = (y, h) => fitBestHoltWinters(y, { model: forecastModel, horizon: h }).forecast;
+      return { cancelled: false, result: computeComparatives(inlineTable, indicesNoTime, filters, calendar, forecastFn) };
+    }
     if (type === 'RUN_FORECAST') {
-      const indices = filterIndices(inlineTable, payload?.filters || {});
-      return { cancelled: false, result: computeAnalyticsSuite(inlineTable, indices, payload?.lab || {}) };
+      const indices = filterIndices(inlineTable, filters, null, { calendar });
+      const suite = computeAnalyticsSuite(inlineTable, indices, payload?.lab || {});
+      return { cancelled: false, result: { ...suite, insights: insightsAnalytics(suite) } };
     }
     if (type === 'RUN_MONTECARLO') {
-      const indices = filterIndices(inlineTable, payload?.filters || {});
+      const indices = filterIndices(inlineTable, filters, null, { calendar });
       const base = aggregateColumnar(inlineTable, indices);
-      const nMonths = Math.max(1, groupByColumnar(inlineTable, indices, 'ym').length);
+      const wc = computeWorkingCapital(inlineTable, indices);
+      const nMonths = Math.max(1, wc.nMonths || groupByColumnar(inlineTable, indices, 'ym').length);
       const w = payload?.whatIf || {};
       const sim = evalScenario(base, w.dQ / 100, w.dP / 100, w.elast, w.dCogs / 100, w.dOpex / 100, w.wacc, nMonths);
       const tornado = computeTornadoLevers(base, w, nMonths, sim.ebitda);
-      const mc = runMonteCarloLegacy(base, w, nMonths, {
+      const mc = runMonteCarlo(base, w, nMonths, {
         iterations: payload?.iterations || 2000,
         mcSeed: payload?.mcSeed,
+        dist: payload?.dist || 'truncnorm',
+        sampling: payload?.sampling || 'mc',
+        corr: payload?.corr || 'base',
         progressStep: 500,
         onProgress(done, total) {
           if (!isStale() && onProgress) onProgress({ done, total });
         }
       });
-      return isStale() ? { cancelled: true } : { cancelled: false, result: { base, nMonths, sim, tornado, mc } };
+      const sensitivity = {
+        spider: computeSpider(base, w, nMonths),
+        heatmap: computeTwoWayHeatmap(base, w, nMonths),
+        breakeven: computeBreakevenAndDol(base, w, nMonths)
+      };
+      const dcf = computeDcf(base, nMonths, {
+        ...(payload?.dcf || {}),
+        wacc: w.wacc ?? 7.5,
+        nwcDays: wc.ccc
+      });
+      const insights = insightsWhatIf(sim, mc, sensitivity, dcf);
+      return isStale() ? { cancelled: true } : { cancelled: false, result: { base, nMonths, sim, tornado, mc, sensitivity, wc, dcf, insights } };
+    }
+    if (type === 'RUN_VALUATION') {
+      const indices = filterIndices(inlineTable, filters, null, { calendar });
+      const base = aggregateColumnar(inlineTable, indices);
+      const wc = computeWorkingCapital(inlineTable, indices);
+      const nMonths = Math.max(1, wc.nMonths);
+      const dcf = computeDcf(base, nMonths, {
+        ...(payload?.dcf || {}),
+        wacc: payload?.wacc ?? payload?.whatIf?.wacc ?? 7.5,
+        nwcDays: wc.ccc
+      });
+      const dupont = computeDupont(base, nMonths, wc);
+      return { cancelled: false, result: { wc, dcf, dupont } };
     }
     if (type === 'RUN_PIVOT') {
-      const indices = filterIndices(inlineTable, payload?.filters || {});
-      return { cancelled: false, result: computePivot(inlineTable, indices, payload?.pivotOpts || {}) };
+      const indices = filterIndices(inlineTable, filters, null, { calendar });
+      const pivot = computePivot(inlineTable, indices, payload?.pivotOpts || {});
+      const base = aggregateColumnar(inlineTable, indices);
+      const wc = computeWorkingCapital(inlineTable, indices);
+      const dupont = computeDupont(base, Math.max(1, wc.nMonths), wc);
+      const insights = insightsExplorer(pivot, wc, dupont);
+      return { cancelled: false, result: { ...pivot, wc, dupont, insights } };
     }
     if (type === 'PARSE_FILE') {
       const file = payload?.file;
@@ -141,9 +193,15 @@ export function createWorkerClient() {
       };
     }
     if (type === 'APPLY_MAPPING') {
-      const colPayload = buildMappedColumnar(inlineImport.headers, inlineImport.rows, payload?.mapping || {}, inlineImport.isArrayRows);
+      const { columnar: colPayload, report } = buildMappedColumnar(
+        inlineImport.headers,
+        inlineImport.rows,
+        payload?.mapping || {},
+        inlineImport.isArrayRows,
+        payload?.opts || {}
+      );
       inlineTable = hydrateColumnar(colPayload);
-      return { cancelled: false, result: { columnar: colPayload, length: inlineTable.length } };
+      return { cancelled: false, result: { columnar: colPayload, report, length: inlineTable.length } };
     }
     throw new Error(`Fallback desconocido: ${type}`);
   }
@@ -152,20 +210,26 @@ export function createWorkerClient() {
     setDataset(columnarPayload) {
       return callWorker('SET_DATASET', { columnar: columnarPayload }, 'dataset');
     },
-    runForecast(filters, lab) {
-      return callWorker('RUN_FORECAST', { filters, lab }, 'forecast');
+    runComparatives(filters, calendar = 'fiscal', forecastModel = 'auto') {
+      return callWorker('RUN_COMPARATIVES', { filters, calendar, forecastModel }, 'comparatives');
     },
-    runMonteCarlo(filters, whatIf, mcSeed, iterations, onProgress) {
-      return callWorker('RUN_MONTECARLO', { filters, whatIf, mcSeed, iterations }, 'mc', onProgress);
+    runForecast(filters, lab, calendar = 'fiscal') {
+      return callWorker('RUN_FORECAST', { filters, lab, calendar }, 'forecast');
     },
-    runPivot(filters, pivotOpts) {
-      return callWorker('RUN_PIVOT', { filters, pivotOpts }, 'pivot');
+    runMonteCarlo(filters, whatIf, mcSeed, iterations, onProgress, mcOpts = {}) {
+      return callWorker('RUN_MONTECARLO', { filters, whatIf, mcSeed, iterations, ...mcOpts }, 'mc', onProgress);
+    },
+    runValuation(filters, calendar = 'fiscal', dcf = {}, wacc = 7.5) {
+      return callWorker('RUN_VALUATION', { filters, calendar, dcf, wacc }, 'valuation');
+    },
+    runPivot(filters, pivotOpts, calendar = 'fiscal') {
+      return callWorker('RUN_PIVOT', { filters, pivotOpts, calendar }, 'pivot');
     },
     parseFile(file, onProgress) {
       return callWorker('PARSE_FILE', { file }, 'import', onProgress);
     },
-    applyMapping(mapping) {
-      return callWorker('APPLY_MAPPING', { mapping }, 'import');
+    applyMapping(mapping, opts = {}) {
+      return callWorker('APPLY_MAPPING', { mapping, opts }, 'import');
     },
     dispose() {
       if (worker) {

@@ -1,17 +1,7 @@
-export function median(arr) {
-  if (!arr || arr.length === 0) return 0;
-  const s = Array.from(arr).sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : 0.5 * (s[mid - 1] + s[mid]);
-}
+import { quantile } from './quantile.js';
 
-export function computeZMadSeries(vals) {
-  if (!vals || vals.length === 0) return [];
-  const med = median(vals);
-  const absDevs = vals.map((v) => Math.abs(v - med));
-  const mad = median(absDevs);
-  const denom = Math.max(1.4826 * mad, Math.abs(med) * 0.04, 1e-6);
-  return vals.map((v) => (v - med) / denom);
+export function median(arr) {
+  return quantile(arr, 0.5);
 }
 
 export function pearson(a, b) {
@@ -35,7 +25,7 @@ export function pearson(a, b) {
     da += xa * xa;
     db += xb * xb;
   }
-  return (da > 0 && db > 0) ? +(num / Math.sqrt(da * db)).toFixed(2) : 0;
+  return (da > 0 && db > 0) ? (num / Math.sqrt(da * db)) : 0;
 }
 
 export function olsRegression(xReg, yReg) {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildDatasetRows } from '../../src/data/generator.js';
-import { DATASETS_META, DEFAULT_REGIONS, DEFAULT_SEGMENTS, MONTHS_SHORT } from '../../src/data/datasets-meta.js';
+import { BALANCE_PARAMS, DATASETS_META, DEFAULT_REGIONS, DEFAULT_SEGMENTS, DUPONT_PARAMS, MONTHS_SHORT } from '../../src/data/datasets-meta.js';
 import {
   aggregateColumnar,
   createEmptyColumnar,
@@ -35,14 +35,28 @@ test('datasets metadata and generator match Python offline fixture within 1e-6',
   assert.equal(DEFAULT_SEGMENTS.length, 3);
   assert.ok(DATASETS_META.RETAIL_OMNI.units.length === 6);
 
+  assert.ok(BALANCE_PARAMS['Grocery & Perecederos'].dso === 3);
+  assert.ok(DUPONT_PARAMS.taxRate === 0.24);
+
   const rows = buildDatasetRows('WALMART_WMT', 20261121);
   assert.equal(rows.length, 2592);
+  assert.equal(rows[0].ym, '2023-02');
+  assert.equal(rows[0].year, 'FY2024');
+  assert.equal(rows[0].quarter, 'Q1');
+  assert.equal(rows[0].calYear, '2023');
+  assert.equal(rows[0].calQuarter, 'Q1');
+  assert.equal(rows[rows.length - 1].ym, '2026-01');
+  assert.equal(rows[rows.length - 1].year, 'FY2026');
+  assert.equal(rows[rows.length - 1].quarter, 'Q4');
 
   const col = toColumnar(rows);
   const agg = aggregateColumnar(col);
   const expected = genFixture.WALMART_WMT_20261121.total;
 
-  for (const k of ['revReal', 'revBudget', 'cogsReal', 'opexReal', 'ebitdaReal', 'fcfReal', 'qty', 'qtyBgt']) {
+  for (const k of [
+    'revReal', 'revBudget', 'cogsReal', 'opexReal', 'ebitdaReal', 'fcfReal', 'qty', 'qtyBgt',
+    'revGrossBudget', 'discountBudget', 'mktBudget', 'sgaBudget', 'arBal', 'invBal', 'apBal'
+  ]) {
     assert.ok(relClose(agg[k], expected[k], 1e-6), `Mismatch on ${k}: ${agg[k]} vs ${expected[k]}`);
   }
 
@@ -92,13 +106,17 @@ test('columnar storage supports empty tables, serialize/hydrate, extractRow, dis
   assert.deepEqual(extractRow(rehydrated, 0).ym, rows[0].ym);
   assert.ok(relClose(extractRow(rehydrated, 100).revReal, rows[100].revReal, 1e-12));
 
-  // Filter year 2025 -> buffer byteLength must equal count * 4 (no oversized subarray)
-  const idx2025 = filterIndices(rehydrated, { year: '2025', quarter: 'ALL', region: 'ALL', segment: 'ALL', unit: 'ALL' });
-  assert.equal(idx2025.length, 864);
-  assert.equal(idx2025.buffer.byteLength, 864 * 4);
+  // Fiscal filter FY2025 (feb-2024..ene-2025 => 864 rows) vs Calendar 2024 (ene-2024..dic-2024 => 864 rows)
+  const idxFy25 = filterIndices(rehydrated, { year: 'FY2025', quarter: 'ALL', region: 'ALL', segment: 'ALL', unit: 'ALL' }, null, { calendar: 'fiscal' });
+  assert.equal(idxFy25.length, 864);
+  assert.equal(idxFy25.buffer.byteLength, 864 * 4);
+
+  const idxCal24 = filterIndices(rehydrated, { year: '2024', quarter: 'Q1', region: 'ALL', segment: 'ALL', unit: 'ALL' }, null, { calendar: 'calendar' });
+  assert.equal(idxCal24.length, 216);
+  assert.equal(extractRow(rehydrated, idxCal24[0]).ym, '2024-01');
 
   // Filter with ignoreKey='unit'
-  const idxIgnoreUnit = filterIndices(rehydrated, { year: '2025', unit: 'NonExistentUnit' }, 'unit');
+  const idxIgnoreUnit = filterIndices(rehydrated, { year: 'FY2025', unit: 'NonExistentUnit' }, 'unit', { calendar: 'fiscal' });
   assert.equal(idxIgnoreUnit.length, 864);
 
   // Filter with unknown value
@@ -107,6 +125,6 @@ test('columnar storage supports empty tables, serialize/hydrate, extractRow, dis
   assert.equal(aggregateColumnar(rehydrated, idxNone).n, 0);
 
   // GroupBy on subset indices and invalid key
-  assert.equal(groupByColumnar(rehydrated, idx2025, 'quarter').length, 4);
-  assert.deepEqual(groupByColumnar(rehydrated, idx2025, 'invalidCol'), []);
+  assert.equal(groupByColumnar(rehydrated, idxFy25, 'quarter').length, 4);
+  assert.deepEqual(groupByColumnar(rehydrated, idxFy25, 'invalidCol'), []);
 });

@@ -76,8 +76,8 @@
   <link rel="shortcut icon" href="favicon.ico?v=20261119a" type="image/x-icon" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/plus-jakarta-sans-latin-wght-normal.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/nexus/jetbrains-mono-latin-wght-normal.woff2" />
-  <link rel="stylesheet" href="css/nexus-fonts.css?v=20261211a" />
-  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261211a" />
+  <link rel="stylesheet" href="css/nexus-fonts.css?v=20261211b" />
+  <link rel="stylesheet" href="css/nexus-analytics-suite.css?v=20261211b" />
 </head>
 <body>
   <h1 class="sr-only">Nexus Quant: Analítica Financiera, Inteligencia Empresarial y Control Presupuestario (FP&amp;A) por Jesús Benjamín Zerpa</h1>
@@ -100,6 +100,7 @@
           <span id="activeDatasetLabel">Caso Paramétrico: Walmart Inc. (NYSE: WMT) &middot; Retail Omnicanal</span>
           <span>&middot; Jesús Benjamín Zerpa</span>
           <span id="dataTransparencyTag" class="nx-data-tag">Datos paramétricos simulados; no son cifras reportadas por Walmart</span>
+          <span class="nx-data-note">Granularidad mensual simulada: los reportes reales de WMT son trimestrales; ejercicio fiscal Feb–Ene.</span>
         </div>
       </div>
     </div>
@@ -168,6 +169,13 @@
             </select>
           </div>
           <div class="nx-field">
+            <label class="nx-label" for="selCalendar">Calendario</label>
+            <select id="selCalendar" class="nx-select">
+              <option value="fiscal" selected>Fiscal WMT (Feb–Ene)</option>
+              <option value="calendar">Calendario (Ene–Dic)</option>
+            </select>
+          </div>
+          <div class="nx-field">
             <label class="nx-label" for="selYear">Ejercicio Fiscal</label>
             <select id="selYear" class="nx-select"></select>
           </div>
@@ -175,10 +183,10 @@
             <label class="nx-label" for="selQuarter">Trimestre</label>
             <select id="selQuarter" class="nx-select">
               <option value="ALL">Todos (Q1–Q4)</option>
-              <option value="Q1">Q1 (Ene–Mar)</option>
-              <option value="Q2">Q2 (Abr–Jun)</option>
-              <option value="Q3">Q3 (Jul–Sep)</option>
-              <option value="Q4">Q4 (Oct–Dic)</option>
+              <option value="Q1">Q1 (Feb–Abr)</option>
+              <option value="Q2">Q2 (May–Jul)</option>
+              <option value="Q3">Q3 (Ago–Oct)</option>
+              <option value="Q4">Q4 (Nov–Ene)</option>
             </select>
           </div>
           <div class="nx-field">
@@ -266,6 +274,7 @@
          MÓDULO 1: RESUMEN EJECUTIVO Y FILTRADO BIDIRECCIONAL
          ======================================================================= -->
     <section id="view-bi" class="nx-view active">
+      <div class="nx-insights" data-view="bi"></div>
       <div class="nx-grid-main-side">
         <article class="nx-panel">
           <div class="nx-panel-hdr">
@@ -346,12 +355,42 @@
           </table>
         </div>
       </article>
+
+      <article class="nx-panel">
+        <div class="nx-panel-hdr">
+          <div>
+            <h2 class="nx-panel-title">Comparativas Temporales (Mes, MoM, YoY, QTD, YTD, LTM vs Presupuesto y Forecast)</h2>
+            <div class="nx-panel-sub">Ventanas acumuladas y móviles calculadas según el calendario activo</div>
+          </div>
+          <span id="compRefBadge" class="nx-badge">Corte Reciente</span>
+        </div>
+        <div class="nx-table-wrap">
+          <table class="nx-table nx-table-sm" id="tblComparatives">
+            <thead>
+              <tr>
+                <th>Métrica</th>
+                <th>Mes</th>
+                <th>MoM %</th>
+                <th>YoY %</th>
+                <th>QTD</th>
+                <th>YTD</th>
+                <th>LTM</th>
+                <th>Ppto YTD</th>
+                <th>Forecast YTD</th>
+                <th>Real vs Ppto</th>
+              </tr>
+            </thead>
+            <tbody id="tbComparatives"></tbody>
+          </table>
+        </div>
+      </article>
     </section>
 
     <!-- =======================================================================
          MÓDULO 2: ESTADO DE RESULTADOS (P&G 4 NIVELES) Y VARIACIONES
          ======================================================================= -->
     <section id="view-pnl" class="nx-view">
+      <div class="nx-insights" data-view="pnl"></div>
       <div class="nx-grid-2">
         <article class="nx-panel">
           <div class="nx-panel-hdr">
@@ -375,6 +414,17 @@
           <div id="cPnlBridge" class="nx-plot-tall"></div>
         </article>
       </div>
+
+      <article class="nx-panel">
+        <div class="nx-panel-hdr">
+          <div>
+            <h2 class="nx-panel-title">Cascada PVM de Ingresos en 3 Factores (Volumen ΔQ, Mix y Tarifa ΔP)</h2>
+            <div class="nx-panel-sub">Identidad aditiva exacta entre Presupuesto de Ingresos e Ingresos Reales</div>
+          </div>
+          <span class="nx-badge">Descomposición PVM</span>
+        </div>
+        <div id="cPnlPvm" class="nx-plot"></div>
+      </article>
 
       <article class="nx-panel">
         <div class="nx-panel-hdr">
@@ -406,11 +456,12 @@
          MÓDULO 3: MODELOS DE PRONÓSTICO, CORRELACIÓN Y REGRESIÓN MCO
          ======================================================================= -->
     <section id="view-analytics" class="nx-view">
+      <div class="nx-insights" data-view="analytics"></div>
       <article class="nx-panel">
         <div class="nx-panel-hdr">
           <div>
-            <h2 class="nx-panel-title">Suavizamiento Estacional Holt-Winters, Intervalos de Confianza y Anomalías Z-MAD</h2>
-            <div class="nx-panel-sub" id="labModelStats">Estimando estadísticos de ajuste dentro de muestra y proyección...</div>
+            <h2 class="nx-panel-title">Suavizamiento Estacional Holt-Winters, Intervalos Bootstrap y Anomalías</h2>
+            <div class="nx-panel-sub" id="labModelStats">Optimizando parámetros (α, β, γ) y bootstrap de residuos...</div>
           </div>
           <div style="display:flex;gap:0.55rem;flex-wrap:wrap;align-items:flex-end;">
             <div class="nx-field">
@@ -420,6 +471,14 @@
                 <option value="ebitdaReal">EBITDA Operativo ($)</option>
                 <option value="fcfReal">Flujo de Caja Libre ($)</option>
                 <option value="qty">Volumen Físico (Q)</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="labModel">Modelo HW</label>
+              <select id="labModel" class="nx-select">
+                <option value="auto" selected>Auto (Mín. AIC)</option>
+                <option value="add">Aditivo</option>
+                <option value="mul">Multiplicativo</option>
               </select>
             </div>
             <div class="nx-field">
@@ -442,9 +501,13 @@
               <label class="nx-label" for="labZThresh">Umbral Z-MAD</label>
               <select id="labZThresh" class="nx-select">
                 <option value="1.8">Estricto (1.8σ)</option>
-                <option value="2.1" selected>Estándar (2.1σ)</option>
-                <option value="2.8">Extremo (2.8σ)</option>
+                <option value="2.1">Sensible (2.1σ)</option>
+                <option value="3.0" selected>Estándar (3.0σ)</option>
               </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="inpBootSeed">Semilla Boot</label>
+              <input type="number" id="inpBootSeed" class="nx-input" style="width:105px;" min="1" max="2147483647" value="20261211" />
             </div>
           </div>
         </div>
@@ -455,8 +518,47 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Matriz de Correlación de Pearson (6 Variables Críticas)</h2>
-              <div class="nx-panel-sub">Coeficientes de correlación lineal muestral entre volumen, tarifa, descuentos, marketing, ingresos y EBITDA</div>
+              <h2 class="nx-panel-title">Descomposición Clásica (Tendencia MA 2×12, Estacionalidad y Residuo)</h2>
+              <div class="nx-panel-sub">Extracción determinista sobre la serie activa</div>
+            </div>
+            <span class="nx-badge">Descomposición</span>
+          </div>
+          <div id="cLabDecomp" class="nx-plot-tall"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title">Backtest de Origen Móvil y Anomalías Multi-Método</h2>
+              <div class="nx-panel-sub">Comparativa contra baselines (Naive, Seasonal Naive, MA3) y Z-MAD / IQR / GESD</div>
+            </div>
+            <span class="nx-badge">Validación OOS</span>
+          </div>
+          <div class="nx-table-wrap">
+            <table class="nx-table nx-table-sm">
+              <thead>
+                <tr><th>Modelo</th><th>MAPE</th><th>sMAPE</th><th>MASE</th></tr>
+              </thead>
+              <tbody id="tbBacktest"></tbody>
+            </table>
+          </div>
+          <div class="nx-table-wrap" style="margin-top:0.75rem;">
+            <table class="nx-table nx-table-sm">
+              <thead>
+                <tr><th>Mes</th><th>Residuo</th><th>Z-MAD</th><th>IQR</th><th>GESD</th><th>Driver Principal</th></tr>
+              </thead>
+              <tbody id="tbAnomalies"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title">Matriz de Correlación de Pearson (con Significancia)</h2>
+              <div class="nx-panel-sub">Coeficientes muestrales con niveles * p&lt;0.10, ** p&lt;0.05, *** p&lt;0.01</div>
             </div>
             <span class="nx-badge">Correlación Multivariante</span>
           </div>
@@ -466,12 +568,49 @@
         <article class="nx-panel">
           <div class="nx-panel-hdr">
             <div>
-              <h2 class="nx-panel-title">Regresión Lineal MCO: Apalancamiento Operativo (Ingresos &rarr; EBITDA)</h2>
+              <h2 class="nx-panel-title">Regresión MCO y Diagnóstico de Supuestos</h2>
               <div class="nx-panel-sub" id="labOlsFormula">Estimación por Mínimos Cuadrados Ordinarios sobre la selección activa</div>
             </div>
-            <span class="nx-badge">Regresión MCO</span>
+            <div class="nx-field">
+              <label class="nx-label" for="selRegModel">Especificación MCO</label>
+              <select id="selRegModel" class="nx-select">
+                <option value="simple" selected>EBITDA ~ Ingresos</option>
+                <option value="multi">EBITDA ~ Q + Tarifa + Mkt</option>
+              </select>
+            </div>
           </div>
           <div id="cLabReg" class="nx-plot"></div>
+        </article>
+      </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title">Residuos MCO vs. Valores Ajustados</h2>
+              <div class="nx-panel-sub">Inspección visual de heterocedasticidad y no linealidad</div>
+            </div>
+            <span class="nx-badge">Homocedasticidad</span>
+          </div>
+          <div id="cLabResid" class="nx-plot"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div>
+              <h2 class="nx-panel-title">Gráfico Q-Q Normal de Residuos y Coeficientes MCO</h2>
+              <div class="nx-panel-sub">Normalidad de residuos, errores estándar, p-valores y advertencias automáticas</div>
+            </div>
+            <span class="nx-badge">Normalidad y Supuestos</span>
+          </div>
+          <div id="cLabQq" class="nx-plot"></div>
+          <ul id="labOlsWarnings" class="nx-warn-list"></ul>
+          <div class="nx-table-wrap" style="margin-top:0.55rem;">
+            <table class="nx-table nx-table-sm">
+              <thead><tr><th>Parámetro</th><th>β</th><th>EE</th><th>t</th><th>p-valor</th></tr></thead>
+              <tbody id="tbOlsCoefs"></tbody>
+            </table>
+          </div>
         </article>
       </div>
     </section>
@@ -480,6 +619,7 @@
          MÓDULO 4: ANÁLISIS DE SENSIBILIDAD, TORNADO Y SIMULACIÓN MONTE CARLO
          ======================================================================= -->
     <section id="view-whatif" class="nx-view">
+      <div class="nx-insights" data-view="whatif"></div>
       <div class="nx-kpi-grid" style="grid-template-columns:repeat(5, 1fr);">
         <article class="nx-kpi-card sky">
           <span class="nx-kpi-lbl">Ingresos Simulados</span>
@@ -575,8 +715,52 @@
               <label class="nx-label" for="inpMcSeed">Semilla Monte Carlo</label>
               <input type="number" id="inpMcSeed" class="nx-input" min="1" max="2147483647" value="987654" aria-label="Semilla determinista de Monte Carlo" />
             </div>
+            <div class="nx-field">
+              <label class="nx-label" for="selMcDist">Distribución Marginal</label>
+              <select id="selMcDist" class="nx-select">
+                <option value="truncnorm" selected>Normal Truncada (±3σ)</option>
+                <option value="lognorm">Lognormal</option>
+                <option value="triangular">Triangular Simétrica</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="selMcSampling">Muestreo</label>
+              <select id="selMcSampling" class="nx-select">
+                <option value="mc" selected>Monte Carlo Clásico</option>
+                <option value="lhs">Latin Hypercube (LHS)</option>
+              </select>
+            </div>
+            <div class="nx-field">
+              <label class="nx-label" for="selMcCorr">Cópula / Correlación</label>
+              <select id="selMcCorr" class="nx-select">
+                <option value="base" selected>Base Macro (Correlada)</option>
+                <option value="indep">Independiente (I)</option>
+                <option value="stress">Estrés / Estanflación</option>
+              </select>
+            </div>
+            <div id="mcConvStatus" class="nx-mc-status">Convergencia: calculando...</div>
             <progress id="mcProgress" max="100" value="100" aria-label="Progreso de simulación Monte Carlo"></progress>
             <div id="mcStatus" class="nx-mc-status">2,000 iteraciones · semilla 987654</div>
+          </div>
+
+          <div class="nx-dcf-inputs">
+            <div class="nx-field"><label class="nx-label" for="inpTax">Tasa Imp. (%)</label><input type="number" id="inpTax" class="nx-input" step="0.5" value="24" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpCapex">CAPEX (% Ing.)</label><input type="number" id="inpCapex" class="nx-input" step="0.1" value="2.6" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpDa">D&amp;A (% Ing.)</label><input type="number" id="inpDa" class="nx-input" step="0.1" value="2.2" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpG5">Crec. 5A (%)</label><input type="number" id="inpG5" class="nx-input" step="0.5" value="4" /></div>
+            <div class="nx-field"><label class="nx-label" for="inpGTerm">g∞ Terminal (%)</label><input type="number" id="inpGTerm" class="nx-input" step="0.25" value="2" /></div>
+          </div>
+          <div id="beSummary" class="nx-summary-strip"></div>
+
+          <div class="nx-scenario-save">
+            <input type="text" id="inpScenarioName" class="nx-input" placeholder="Nombre escenario (ej. Base Q4)..." maxlength="60" />
+            <button type="button" class="nx-btn nx-btn-gold" id="btnSaveScenario">Guardar Escenario</button>
+          </div>
+          <div class="nx-table-wrap" style="margin-top:0.55rem;">
+            <table class="nx-table nx-table-sm">
+              <thead><tr><th>Escenario</th><th>EBITDA</th><th>EV DCF</th><th>P(&gt;Ppto)</th><th>VaR 95%</th><th></th></tr></thead>
+              <tbody id="tbScenarios"></tbody>
+            </table>
           </div>
         </article>
 
@@ -585,7 +769,7 @@
             <div class="nx-panel-hdr">
               <div>
                 <h2 class="nx-panel-title">Diagrama Tornado de Sensibilidad (&plusmn;10% sobre EBITDA)</h2>
-                <div class="nx-panel-sub">Ordenamiento marginal de sensibilidad operativa considerando elasticidad precio-demanda</div>
+                <div class="nx-panel-sub">Elasticidad constante precio-demanda aplicada a cada palanca</div>
               </div>
               <span class="nx-badge">Sensibilidad Marginal</span>
             </div>
@@ -595,8 +779,8 @@
           <article class="nx-panel">
             <div class="nx-panel-hdr">
               <div>
-                <h2 class="nx-panel-title">Simulación Estocástica de Monte Carlo (2,000 Iteraciones)</h2>
-                <div class="nx-panel-sub">Distribución empírica de EBITDA con umbrales VaR 95%, Expected Shortfall (CVaR), Mediana P50 y P90</div>
+                <h2 class="nx-panel-title">Distribución Empírica de Monte Carlo (Histograma con P5/P10/P50/P90)</h2>
+                <div class="nx-panel-sub">Riesgo de déficit VaR 95%, Expected Shortfall (CVaR) y percentiles P10/P50/P90</div>
               </div>
               <span id="mcBadge" class="nx-badge">2,000 Iteraciones</span>
             </div>
@@ -604,12 +788,78 @@
           </article>
         </div>
       </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title">Curva FDA Acumulada (CDF) de EBITDA</h2><div class="nx-panel-sub">Percentiles P10/P50/P90 frente al presupuesto consolidado</div></div>
+            <span class="nx-badge">CDF Empírica</span>
+          </div>
+          <div id="cSimCdf" class="nx-plot"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title">Diagnóstico de Convergencia Monte Carlo vs. N</h2><div class="nx-panel-sub">Estabilidad de la media esperada y semiancho IC 95% (&lt;0.5%)</div></div>
+            <span class="nx-badge">Convergencia</span>
+          </div>
+          <div id="cSimConv" class="nx-plot"></div>
+        </article>
+      </div>
+
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title">Gráfico Araña (Spider) de Sensibilidad (±20%)</h2><div class="nx-panel-sub">Trayectoria no lineal de EBITDA por variación de cada palanca</div></div>
+            <span class="nx-badge">Spider ±20%</span>
+          </div>
+          <div id="cSimSpider" class="nx-plot"></div>
+        </article>
+
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title">Mapa de Calor Bidimensional (Δ Precio × Δ Volumen)</h2><div class="nx-panel-sub">Matriz 9×9 de EBITDA bajo elasticidad constante</div></div>
+            <span class="nx-badge">Sensibilidad 2-Vías</span>
+          </div>
+          <div id="cSimHeat" class="nx-plot"></div>
+        </article>
+      </div>
+
+      <article class="nx-panel">
+        <div class="nx-panel-hdr">
+          <div><h2 class="nx-panel-title">Valoración por Flujos Descontados (DCF 5 Años + Valor Terminal Gordon)</h2><div class="nx-panel-sub">Proyección anualizada con ΔNWC vinculada al CCC efectivo</div></div>
+          <div id="dcfSummary" class="nx-summary-inline"></div>
+        </div>
+        <div class="nx-table-wrap">
+          <table class="nx-table nx-table-sm">
+            <thead><tr><th>Año</th><th>Ingresos</th><th>EBITDA</th><th>NOPAT</th><th>ΔNWC</th><th>FCF</th><th>VP (FCF)</th></tr></thead>
+            <tbody id="tbDcf"></tbody>
+          </table>
+        </div>
+      </article>
     </section>
 
     <!-- =======================================================================
          MÓDULO 5: TABLA DINÁMICA Y CARGA LOCAL DE CSV / JSON
          ======================================================================= -->
     <section id="view-explorer" class="nx-view">
+      <div class="nx-insights" data-view="explorer"></div>
+      <div class="nx-grid-2">
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title">Capital de Trabajo y Ciclo de Conversión de Caja (CCC)</h2><div class="nx-panel-sub">Días promedio calculados sobre balances mensuales de CxC, Inventario y CxP</div></div>
+            <span class="nx-badge">Liquidez</span>
+          </div>
+          <div id="wcPanel" class="nx-stats-grid"></div>
+        </article>
+        <article class="nx-panel">
+          <div class="nx-panel-hdr">
+            <div><h2 class="nx-panel-title">Descomposición DuPont del ROE (3 Factores)</h2><div class="nx-panel-sub">Margen Neto × Rotación de Activos × Apalancamiento Patrimonial</div></div>
+            <span class="nx-badge">Rentabilidad ROE</span>
+          </div>
+          <div id="dupontPanel" class="nx-stats-grid"></div>
+        </article>
+      </div>
       <article class="nx-panel">
         <div class="nx-panel-hdr">
           <div>
@@ -632,6 +882,7 @@
         </div>
 
         <div id="csvMapperBox" class="nx-mapper-grid" style="display:none;"></div>
+        <div id="importReport" class="nx-import-report" style="display:none;"></div>
       </article>
 
       <article class="nx-panel">
@@ -692,6 +943,6 @@
 
   <div id="nxToast" class="nx-toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="nexus/src/main.js?v=20261211a"></script>
+  <script type="module" src="nexus/src/main.js?v=20261211b"></script>
 </body>
 </html>

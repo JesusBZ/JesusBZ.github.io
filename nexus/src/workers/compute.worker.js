@@ -5,9 +5,17 @@ import {
   groupByColumnar,
   hydrateColumnar
 } from '../data/columnar.js';
-import { computeAnalyticsSuite } from '../calc/forecast-legacy.js';
-import { computeTornadoLevers, evalScenario, runMonteCarloLegacy } from '../calc/scenario.js';
+import { fitBestHoltWinters } from '../calc/forecast/optimize.js';
+import { computeAnalyticsSuite } from '../calc/forecast/suite.js';
+import { computeComparatives } from '../calc/periods.js';
+import { computeTornadoLevers, evalScenario } from '../calc/scenario.js';
+import { runMonteCarlo } from '../calc/montecarlo/run.js';
+import { computeBreakevenAndDol, computeSpider, computeTwoWayHeatmap } from '../calc/sensitivity.js';
+import { computeWorkingCapital } from '../calc/liquidity.js';
+import { computeDcf } from '../calc/valuation.js';
+import { computeDupont } from '../calc/dupont.js';
 import { computePivot } from '../calc/pivot.js';
+import { insightsAnalytics, insightsExplorer, insightsWhatIf } from '../calc/insights.js';
 import { parseCsvStreamToArrays } from '../import/csv-parse.js';
 import { buildMappedColumnar, suggestMapping } from '../import/mapper.js';
 
@@ -16,54 +24,99 @@ let cachedImport = null;
 
 function handleRequest(msg) {
   const { reqId, type, payload } = msg;
+  const calendar = payload?.calendar || 'fiscal';
+  const filters = payload?.filters || {};
 
   if (type === 'SET_DATASET') {
     workerTable = hydrateColumnar(payload?.columnar);
     return { ok: true, length: workerTable.length };
   }
 
+  if (type === 'RUN_COMPARATIVES') {
+    const noTime = { ...filters, year: 'ALL', quarter: 'ALL' };
+    const indicesNoTime = filterIndices(workerTable, noTime, null, { calendar });
+    const forecastModel = payload?.forecastModel || 'auto';
+    const forecastFn = (y, h) => fitBestHoltWinters(y, { model: forecastModel, horizon: h }).forecast;
+    const comparatives = computeComparatives(workerTable, indicesNoTime, filters, calendar, forecastFn);
+    return { ok: true, result: comparatives };
+  }
+
   if (type === 'RUN_FORECAST') {
-    const indices = filterIndices(workerTable, payload?.filters || {});
-    const result = computeAnalyticsSuite(workerTable, indices, payload?.lab || {});
-    return { ok: true, result };
+    const indices = filterIndices(workerTable, filters, null, { calendar });
+    const suite = computeAnalyticsSuite(workerTable, indices, payload?.lab || {});
+    return { ok: true, result: { ...suite, insights: insightsAnalytics(suite) } };
   }
 
   if (type === 'RUN_MONTECARLO') {
-    const indices = filterIndices(workerTable, payload?.filters || {});
+    const indices = filterIndices(workerTable, filters, null, { calendar });
     const base = aggregateColumnar(workerTable, indices);
-    const nMonths = Math.max(1, groupByColumnar(workerTable, indices, 'ym').length);
+    const wc = computeWorkingCapital(workerTable, indices);
+    const nMonths = Math.max(1, wc.nMonths || groupByColumnar(workerTable, indices, 'ym').length);
     const w = payload?.whatIf || {};
     const sim = evalScenario(base, w.dQ / 100, w.dP / 100, w.elast, w.dCogs / 100, w.dOpex / 100, w.wacc, nMonths);
     const tornado = computeTornadoLevers(base, w, nMonths, sim.ebitda);
-    const mc = runMonteCarloLegacy(base, w, nMonths, {
+    const mc = runMonteCarlo(base, w, nMonths, {
       iterations: payload?.iterations || 2000,
       mcSeed: payload?.mcSeed,
+      dist: payload?.dist || 'truncnorm',
+      sampling: payload?.sampling || 'mc',
+      corr: payload?.corr || 'base',
       progressStep: 500,
       onProgress(done, total) {
         self.postMessage({ reqId, kind: 'PROGRESS', done, total });
       }
     });
-    return { ok: true, result: { base, nMonths, sim, tornado, mc } };
+    const sensitivity = {
+      spider: computeSpider(base, w, nMonths),
+      heatmap: computeTwoWayHeatmap(base, w, nMonths),
+      breakeven: computeBreakevenAndDol(base, w, nMonths)
+    };
+    const dcf = computeDcf(base, nMonths, {
+      ...(payload?.dcf || {}),
+      wacc: w.wacc ?? 7.5,
+      nwcDays: wc.ccc
+    });
+    const insights = insightsWhatIf(sim, mc, sensitivity, dcf);
+    return { ok: true, result: { base, nMonths, sim, tornado, mc, sensitivity, wc, dcf, insights } };
+  }
+
+  if (type === 'RUN_VALUATION') {
+    const indices = filterIndices(workerTable, filters, null, { calendar });
+    const base = aggregateColumnar(workerTable, indices);
+    const wc = computeWorkingCapital(workerTable, indices);
+    const nMonths = Math.max(1, wc.nMonths);
+    const dcf = computeDcf(base, nMonths, {
+      ...(payload?.dcf || {}),
+      wacc: payload?.wacc ?? payload?.whatIf?.wacc ?? 7.5,
+      nwcDays: wc.ccc
+    });
+    const dupont = computeDupont(base, nMonths, wc);
+    return { ok: true, result: { wc, dcf, dupont } };
   }
 
   if (type === 'RUN_PIVOT') {
-    const indices = filterIndices(workerTable, payload?.filters || {});
-    const result = computePivot(workerTable, indices, payload?.pivotOpts || {});
-    return { ok: true, result };
+    const indices = filterIndices(workerTable, filters, null, { calendar });
+    const pivot = computePivot(workerTable, indices, payload?.pivotOpts || {});
+    const base = aggregateColumnar(workerTable, indices);
+    const wc = computeWorkingCapital(workerTable, indices);
+    const dupont = computeDupont(base, Math.max(1, wc.nMonths), wc);
+    const insights = insightsExplorer(pivot, wc, dupont);
+    return { ok: true, result: { ...pivot, wc, dupont, insights } };
   }
 
   if (type === 'APPLY_MAPPING') {
     if (!cachedImport) {
       throw new Error('No hay archivo importado en memoria para mapear.');
     }
-    const colPayload = buildMappedColumnar(
+    const { columnar: colPayload, report } = buildMappedColumnar(
       cachedImport.headers,
       cachedImport.rows,
       payload?.mapping || {},
-      cachedImport.isArrayRows
+      cachedImport.isArrayRows,
+      payload?.opts || {}
     );
     workerTable = hydrateColumnar(colPayload);
-    return { ok: true, result: { columnar: colPayload, length: workerTable.length } };
+    return { ok: true, result: { columnar: colPayload, report, length: workerTable.length } };
   }
 
   throw new Error(`Tipo de comando desconocido en worker: ${type}`);

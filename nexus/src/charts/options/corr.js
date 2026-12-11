@@ -1,11 +1,16 @@
-export function buildCorrOption(corrLabels, corrMatrix, pal) {
+export function buildCorrOption(corrLabels, corrMatrix, pal, corrDetails = null) {
   const data = [];
   const n = corrLabels.length;
   for (let r = 0; r < n; r += 1) {
     for (let c = 0; c < n; c += 1) {
       const val = corrMatrix[r][c];
+      const det = corrDetails?.[r]?.[c];
+      const stars = r === c ? '' : (det?.stars || '');
+      const pVal = det?.p;
       data.push({
         value: [c, r, val],
+        stars,
+        pVal,
         label: {
           color: Math.abs(val) > 0.55 ? '#0B1B33' : pal.text
         }
@@ -25,7 +30,8 @@ export function buildCorrOption(corrLabels, corrMatrix, pal) {
       textStyle: { color: pal.text, fontFamily: pal.fontSans, fontSize: 12 },
       formatter(p) {
         const [c, r, v] = p.data.value;
-        return `<strong>${corrLabels[r]} × ${corrLabels[c]}</strong><br/>Pearson r = ${v.toFixed(2)}`;
+        const pTxt = p.data.pVal != null ? ` · p = ${p.data.pVal.toFixed(4)} ${p.data.stars}` : '';
+        return `<strong>${corrLabels[r]} × ${corrLabels[c]}</strong><br/>Pearson r = ${v.toFixed(3)}${pTxt}`;
       }
     },
     grid: { top: 18, right: 64, bottom: 56, left: 92 },
@@ -62,8 +68,8 @@ export function buildCorrOption(corrLabels, corrMatrix, pal) {
         label: {
           show: true,
           fontFamily: pal.fontMono,
-          fontSize: 11,
-          formatter: (p) => p.data.value[2].toFixed(2)
+          fontSize: 10.5,
+          formatter: (p) => `${p.data.value[2].toFixed(2)}${p.data.stars || ''}`
         },
         emphasis: {
           itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,0,0,0.4)' }

@@ -1,11 +1,17 @@
-import { aggregateColumnar, groupByColumnar } from '../data/columnar.js';
-import { computeZMadSeries } from './stats.js';
+import { aggregateColumnar, filterIndices, groupByColumnar } from '../data/columnar.js';
+import { zmad } from './anomalies.js';
+import { seasonalDecompose } from './forecast/decompose.js';
+import { computeUnitPvmAndBridge } from './variance.js';
 
-export function computeGlobalKpis(table, indices, zThresh = 2.1, pre = null) {
+export function computeGlobalKpis(table, indices, zThresh = 3.0, pre = null) {
   const agg = pre?.agg || aggregateColumnar(table, indices);
   const byMonthRaw = pre?.byMonth || groupByColumnar(table, indices, 'ym');
   const byMonth = byMonthRaw.slice().sort((a, b) => a.key.localeCompare(b.key));
-  const zSeries = computeZMadSeries(byMonth.map((m) => m.revReal));
+  const zSeries = pre?.zSeries || (
+    byMonth.length >= 4
+      ? zmad(seasonalDecompose(byMonth.map((m) => m.revReal), 12).resid)
+      : byMonth.map(() => 0)
+  );
   let anomalies = 0;
   for (let i = 0; i < zSeries.length; i += 1) {
     if (Math.abs(zSeries[i]) > zThresh) anomalies += 1;
@@ -34,35 +40,35 @@ export function computeGlobalKpis(table, indices, zThresh = 2.1, pre = null) {
 }
 
 export function computeUnitTableSummary(unitRows, totalAgg, sortCol = 'revReal', sortAsc = false) {
+  const pvm = computeUnitPvmAndBridge(unitRows);
   const dir = sortAsc ? 1 : -1;
   const sorted = unitRows.slice().sort((a, b) => {
     if (sortCol === 'key') return a.key.localeCompare(b.key) * dir;
     return ((a[sortCol] || 0) - (b[sortCol] || 0)) * dir;
   });
 
-  let totalDQ = 0;
-  let totalDP = 0;
   const rows = sorted.map((u) => {
     const gap = u.revReal - u.revBudget;
-    const dQ = (u.qty - u.qtyBgt) * u.avgPriceBgt;
-    const dP = (u.avgPrice - u.avgPriceBgt) * u.qty;
-    totalDQ += dQ;
-    totalDP += dP;
+    const d = pvm.byUnitMap.get(u.key) || { vol: 0, mix: 0, price: 0 };
     const share = totalAgg.revReal > 0 ? u.revReal / totalAgg.revReal : 0;
     return {
       ...u,
       gap,
-      dQ,
-      dP,
+      dQ: d.vol,
+      dMix: d.mix,
+      dP: d.price,
       share
     };
   });
 
   return {
     rows,
-    totalDQ,
-    totalDP,
+    totalDQ: pvm.revVol,
+    totalDMix: pvm.revMix,
+    totalDP: pvm.revPrice,
     tGap: totalAgg.revReal - totalAgg.revBudget,
     totalAgg
   };
 }
+
+export { filterIndices };

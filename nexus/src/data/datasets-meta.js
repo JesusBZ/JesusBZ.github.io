@@ -67,6 +67,26 @@ export const DATASETS_META = {
   }
 };
 
+export const BALANCE_PARAMS = {
+  'Grocery & Perecederos': { dso: 3, dio: 38, dpo: 42 },
+  'Mercancía General & Hogar': { dso: 5, dio: 75, dpo: 55 },
+  'Salud, Farmacia & Óptica': { dso: 9, dio: 45, dpo: 40 },
+  'Walmart eCommerce & Pickup': { dso: 4, dio: 30, dpo: 38 },
+  "Sam's Club (Mayorista)": { dso: 3, dio: 32, dpo: 30 },
+  'Walmart Connect & Marketplace': { dso: 35, dio: 2, dpo: 20 }
+};
+
+export const DEFAULT_BALANCE_PARAMS = { dso: 6, dio: 40, dpo: 40 };
+
+export const DUPONT_PARAMS = {
+  daPct: 0.022,
+  interestPct: 0.004,
+  taxRate: 0.24,
+  fixedAssetsToRev: 0.38,
+  cashToRev: 0.04,
+  debtToRev: 0.20
+};
+
 export const DEFAULT_REGIONS = DATASETS_META.WALMART_WMT.regions;
 export const DEFAULT_SEGMENTS = DATASETS_META.WALMART_WMT.segments;
 export const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];

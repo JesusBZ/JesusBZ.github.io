@@ -1,4 +1,4 @@
-import { DEFAULT_MC_SEED, DEFAULT_SEED } from './version.js';
+import { DEFAULT_BOOT_SEED, DEFAULT_MC_SEED, DEFAULT_SEED } from './version.js';
 
 export function createInitialState(overrides = {}) {
   return {
@@ -6,13 +6,21 @@ export function createInitialState(overrides = {}) {
     activeTab: 'view-bi',
     datasetKey: 'WALMART_WMT',
     seed: DEFAULT_SEED,
+    calendar: 'fiscal',
     mcSeed: DEFAULT_MC_SEED,
     mcIterations: 2000,
+    mcDist: 'truncnorm',
+    mcSampling: 'mc',
+    mcCorr: 'base',
+    bootSeed: DEFAULT_BOOT_SEED,
+    forecastModel: 'auto',
+    regModel: 'simple',
     customName: null,
     rawCsvHeaders: [],
     rawCsvRows: [],
     rawCsvFile: null,
     columnar: null,
+    importReport: null,
     filters: {
       year: 'ALL',
       quarter: 'ALL',
@@ -26,7 +34,7 @@ export function createInitialState(overrides = {}) {
       metric: 'revReal',
       horizon: 12,
       ci: 0.95,
-      zThresh: 2.1
+      zThresh: 3.0
     },
     whatIf: {
       dQ: 0,
@@ -35,6 +43,13 @@ export function createInitialState(overrides = {}) {
       dCogs: 0,
       dOpex: 0,
       wacc: 7.5
+    },
+    dcf: {
+      tax: 24,
+      capex: 2.6,
+      da: 2.2,
+      g5: 4,
+      gTerm: 2
     },
     pivot: {
       groupBy: 'unit',

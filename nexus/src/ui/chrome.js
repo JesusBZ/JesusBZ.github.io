@@ -22,7 +22,8 @@ export function fillSelect(id, allLabel, items, currentVal) {
 
 export function populateFilterDropdowns(state) {
   const table = state.columnar;
-  const years = getDistinctValues(table, 'year').sort();
+  const yearKey = state.calendar === 'calendar' ? 'calYear' : 'year';
+  const years = getDistinctValues(table, yearKey).sort();
   const regions = getDistinctValues(table, 'region');
   const segments = getDistinctValues(table, 'segment');
   const units = getDistinctValues(table, 'unit');
@@ -30,6 +31,21 @@ export function populateFilterDropdowns(state) {
   fillSelect('selYear', `Todos (${years[0] || ''}–${years[years.length - 1] || ''})`, years, state.filters.year);
   fillSelect('selRegion', 'Todas las Regiones', regions, state.filters.region);
   fillSelect('selSegment', 'Todos los Segmentos', segments, state.filters.segment);
+
+  const selCal = document.getElementById('selCalendar');
+  if (selCal && selCal.value !== state.calendar) selCal.value = state.calendar;
+
+  const selQtr = document.getElementById('selQuarter');
+  if (selQtr) {
+    const isCal = state.calendar === 'calendar';
+    const labels = isCal
+      ? ['Q1 (Ene–Mar)', 'Q2 (Abr–Jun)', 'Q3 (Jul–Sep)', 'Q4 (Oct–Dic)']
+      : ['Q1 (Feb–Abr)', 'Q2 (May–Jul)', 'Q3 (Ago–Oct)', 'Q4 (Nov–Ene)'];
+    for (let i = 0; i < 4; i += 1) {
+      const opt = selQtr.querySelector(`option[value="Q${i + 1}"]`);
+      if (opt) opt.textContent = labels[i];
+    }
+  }
 
   const pillBox = document.getElementById('unitPills');
   if (pillBox) {
@@ -140,6 +156,25 @@ export function renderGlobalKpis(table, indices, zThresh, pre = null) {
   );
 
   return kpiRes;
+}
+
+export function renderInsightsDom(viewKey, items = []) {
+  const el = document.querySelector(`.nx-insights[data-view="${viewKey}"]`);
+  if (!el) return;
+  if (!items || !items.length) {
+    el.innerHTML = '';
+    return;
+  }
+  const sevLabel = { good: 'Favorable', info: 'Referencia', warn: 'Atención', risk: 'Riesgo' };
+  el.innerHTML = '<div class="nx-insights-hdr">Hallazgos Deterministas Trazables</div>' +
+    '<ul class="nx-insight-list">' +
+    items.map((it) => (
+      `<li class="nx-insight-item sev-${esc(it.severity)}" title="${esc(it.source)}">` +
+      `<span class="nx-insight-badge">${esc(sevLabel[it.severity] || 'Dato')}</span>` +
+      `<span>${esc(it.text)}</span>` +
+      '</li>'
+    )).join('') +
+    '</ul>';
 }
 
 export function renderFooter(state) {
