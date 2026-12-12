@@ -1,12 +1,20 @@
 User-agent: *
 Allow: /
+Allow: /bot-trading-python/$
+Allow: /bot-trading-python/index.html
 Disallow: /.env
 Disallow: /scratch/
 Disallow: /_site/
 Disallow: /_header.html
 Disallow: /_footer.html
 Disallow: /FinancialDashboard_archivos/
-Disallow: /bot-trading-python/
+Disallow: /bot-trading-python/src/
+Disallow: /bot-trading-python/tests/
+Disallow: /bot-trading-python/scripts/
+Disallow: /bot-trading-python/config/
+Disallow: /bot-trading-python/notebooks/
+Disallow: /bot-trading-python/*.py
+Disallow: /bot-trading-python/bot_state_ledger.json
 Disallow: /enviado.html
 
 Sitemap: https://jesusbz.github.io/sitemap.xml

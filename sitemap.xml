@@ -3,7 +3,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://jesusbz.github.io/</loc>
-    <lastmod>2026-11-21</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
@@ -240,13 +240,13 @@
   </url>
   <url>
     <loc>https://jesusbz.github.io/bot-trading-python/</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.98</priority>
     <image:image>
       <image:loc>https://jesusbz.github.io/imagenes/cards/post-19-bot-trading-cripto-python.webp</image:loc>
-      <image:title>Sistemas de Ejecución Algorítmica y Optimización Cuantitativa de Carteras Cripto en Python — Jesús Benjamín Zerpa</image:title>
-      <image:caption>Evaluación walk-forward a 5 años (Markowitz SLSQP, GJR-GARCH, Min-CVaR 95%, MLP) y cuatro algoritmos sistemáticos con verificación criptográfica SHA-256 sobre OKX API v5 y Bybit API v5.</image:caption>
+      <image:title>Trading Algorítmico de Criptomonedas en Python: Bots Cuantitativos y Backtesting (Algorithmic Crypto Trading Bot) — Jesús Benjamín Zerpa</image:title>
+      <image:caption>Sistema de trading algorítmico y bots de criptomonedas en Python (Markowitz SLSQP, GJR-GARCH, Monte Carlo Min-CVaR 95%, Machine Learning MLP y verificación SHA-256 sobre OKX API v5 y Bybit API v5) por Jesús Benjamín Zerpa.</image:caption>
     </image:image>
   </url>
 </urlset>
