@@ -159,6 +159,20 @@ _LEDGER_RECOVERY_NOTE: str = ""
 _ROLLOVER_DEFERRED: bool = False
 TRUSTED_PROXY_HOPS: int = 1
 STALE_DATA_MAX_AGE_S: float = 180.0
+_BOT_E_LOCK = threading.Lock()
+_BOT_E_RUNNER: Optional[Any] = None
+
+
+def _get_bot_e_snapshot() -> Optional[Dict[str, Any]]:
+    with _BOT_E_LOCK:
+        runner = _BOT_E_RUNNER
+    if runner is None:
+        return None
+    try:
+        return runner.get_snapshot()
+    except Exception as exc_be:
+        logger.warning("Fallo leyendo snapshot BOT E: %s", exc_be)
+        return None
 
 
 class LedgerIntegrityError(RuntimeError):
@@ -4201,6 +4215,9 @@ def run_cycle(
         ),
         ("python_source_modules", None),
     ]
+    bot_e_snap = _get_bot_e_snapshot()
+    if bot_e_snap is not None:
+        suite_items.insert(-1, ("bot_e_summary", bot_e_snap))
 
     _atomic_write_json_stream(
         base_dir / "quant_crypto_suite.json",
@@ -4690,6 +4707,24 @@ def start_suite_http_server(
                     rt_veto = _RUNTIME_METRICS.get("data_veto_code")
                 rss_now_mb, peak_now_mb = get_memory_snapshot_mb()
                 data_age_val = compute_data_age_s(time.time(), rt_quote_ep, rt_bar_ep)
+                bot_e_snap = _get_bot_e_snapshot()
+                bot_e_health = (
+                    {
+                        "enabled": True,
+                        "last_poll_age_s": bot_e_snap.get("last_poll_age_s"),
+                        "open_positions": len(bot_e_snap.get("open_positions") or []),
+                        "equity_usd": bot_e_snap.get("equity_usd"),
+                        "rss_mb": round(float(bot_e_snap.get("rss_mb") or rss_now_mb), 1),
+                    }
+                    if bot_e_snap is not None
+                    else {
+                        "enabled": False,
+                        "last_poll_age_s": None,
+                        "open_positions": 0,
+                        "equity_usd": None,
+                        "rss_mb": round(float(rss_now_mb), 1),
+                    }
+                )
                 payload = {
                     "status": "ok",
                     "service": "jbz-quant-crypto-multibot",
@@ -4712,13 +4747,7 @@ def start_suite_http_server(
                     "last_cycle_duration_s": rt_dur,
                     "data_age_s": round(float(data_age_val), 1) if data_age_val is not None else None,
                     "data_veto_code": rt_veto,
-                    "bot_e": {
-                        "enabled": False,
-                        "last_poll_age_s": None,
-                        "open_positions": 0,
-                        "equity_usd": None,
-                        "rss_mb": round(float(rss_now_mb), 1),
-                    },
+                    "bot_e": bot_e_health,
                 }
                 body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 self._send_json_response(200, body, cors_origin, send_body=send_body)
@@ -4738,6 +4767,19 @@ def start_suite_http_server(
                     return
                 raw_len, gz = _cached_file_gz(base_dir / "bot_state_ledger.json")
                 self._send_json_response(200, b"", cors_origin, send_body=send_body, gz_body=gz, raw_len=raw_len)
+                return
+
+            if clean_path == "/api/bot_e":
+                if not rate_limiter.allow(f"data:{client_ip}", max_hits=60, window_sec=60.0):
+                    self._send_json_response(429, b'{"status":"rate_limited"}', cors_origin, send_body=send_body)
+                    return
+                bot_e_snap = _get_bot_e_snapshot()
+                if bot_e_snap is None:
+                    raw_be = b'{"enabled":false,"status":"disabled"}'
+                else:
+                    raw_be = json.dumps(bot_e_snap, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                gz_be = gzip.compress(raw_be, compresslevel=6)
+                self._send_json_response(200, raw_be, cors_origin, send_body=send_body, gz_body=gz_be, raw_len=len(raw_be))
                 return
 
             if clean_path == "/history.json":
@@ -4887,6 +4929,16 @@ def main():
             except ValueError:
                 pass
 
+    global _BOT_E_RUNNER
+    bot_e_runner = None
+    if os.environ.get("BOT_E_ENABLED", "0") == "1":
+        from src.strategies.bot_e_runner import BotERunner
+
+        bot_e_runner = BotERunner(base_dir=base_dir, start_thread=True)
+        with _BOT_E_LOCK:
+            _BOT_E_RUNNER = bot_e_runner
+        logger.info("BOT E activo (paper)")
+
     coins = list(SETTINGS.basket_coins)
     base_cap = SETTINGS.base_capital_usd
     oracle = MultiExchangeCryptoOracle(
@@ -4929,6 +4981,14 @@ def main():
                     cur_s = _LIVE_HEALTH_SNAPSHOT.setdefault(hk, {})
                     cur_s["last_cycle_error"] = LAST_CYCLE_ERROR
                 logger.warning("Aviso en ciclo intradía (reintento en %ds): %s", interval_sec, LAST_CYCLE_ERROR)
+
+    if bot_e_runner is not None:
+        try:
+            bot_e_runner.stop(timeout=10.0)
+        except Exception as exc_stop:
+            logger.warning("Aviso deteniendo BOT E al salir: %s", exc_stop)
+        with _BOT_E_LOCK:
+            _BOT_E_RUNNER = None
 
     if httpd is not None and stop_event.is_set():
         httpd.server_close()
