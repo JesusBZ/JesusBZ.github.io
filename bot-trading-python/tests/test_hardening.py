@@ -37,6 +37,7 @@ class TestPhase0Telemetry(unittest.TestCase):
         self.assertGreaterEqual(snap_peak, snap_rss)
 
     def test_t02_health_preserves_existing_keys_and_adds_telemetry(self) -> None:
+        import main as bot_main
         from main import _atomic_write_json, start_suite_http_server
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -78,8 +79,9 @@ class TestPhase0Telemetry(unittest.TestCase):
                 for key in required_prev:
                     self.assertIn(key, data)
                 self.assertEqual(data["bots_active"], 4)
-                for key in ("rss_mb", "peak_rss_mb", "thread_count", "last_cycle_duration_s", "data_age_s", "data_veto_code", "bot_e"):
+                for key in ("rss_mb", "peak_rss_mb", "thread_count", "last_cycle_duration_s", "data_age_s", "data_veto_code", "phase3_flags_active", "bot_e"):
                     self.assertIn(key, data)
+                self.assertEqual(data["phase3_flags_active"], list(bot_main._active_phase3_flags()))
                 self.assertIsInstance(data["rss_mb"], (int, float))
                 self.assertGreater(data["rss_mb"], 0.0)
                 self.assertGreaterEqual(data["peak_rss_mb"], data["rss_mb"])
@@ -134,6 +136,15 @@ class TestPhase0Telemetry(unittest.TestCase):
                 joined = "\n".join(cm.output)
                 self.assertIn("375.0 MB", joined)
                 self.assertIn("ciclo normal", joined)
+                ledger_t03 = json.loads((tmp_path / "bot_state_ledger.json").read_text(encoding="utf-8"))
+                self.assertEqual(
+                    ledger_t03["telemetry"]["phase3_flags_active"],
+                    list(bot_main._active_phase3_flags()),
+                )
+                suite_t03 = json.loads((tmp_path / "quant_crypto_suite.json").read_text(encoding="utf-8"))
+                self.assertIn("python_source_meta", suite_t03)
+                meta_real = bot_main._get_python_source_modules_meta(BOT_DIR)
+                self.assertEqual(meta_real["test_bots_rules.py"]["shown_lines"], 80)
             finally:
                 if old_sync is not None:
                     os.environ["RENDER_SYNC_URL"] = old_sync
@@ -245,9 +256,8 @@ class TestPhase1LedgerIntegrity(unittest.TestCase):
             quarantined = list(tmp_path.glob("bot_state_ledger.corrupt.*.json"))
             self.assertEqual(len(quarantined), 2)
 
-    def test_h3_12d_gap_15m_reinitializes_only_bot_a(self) -> None:
+    def _run_12d_gap_scenario(self, tmp_path: pathlib.Path, preserve_on_gap: bool):
         import main as bot_main
-        from src.strategies.quant_bots_rules import verify_orders_sha256_chain
 
         inputs = build_synthetic_market_inputs()
         fixed_now = inputs["fixed_now"]
@@ -263,30 +273,70 @@ class TestPhase1LedgerIntegrity(unittest.TestCase):
             def now(cls, tz=None):
                 return fixed_now if tz is not None else fixed_now.replace(tzinfo=None)
 
-        with tempfile.TemporaryDirectory() as tmpdir, patch.object(bot_main, "datetime", _FrozenDatetime):
+        disk_obj = self._copy_seed_ledger(tmp_path)
+        disk_obj["portfolios"]["bot_a"]["last_closed_bar"] = "2026-11-25 00:00"
+        (tmp_path / "bot_state_ledger.json").write_text(json.dumps(disk_obj), encoding="utf-8")
+        bot_main._ledger_mem_invalidate(tmp_path)
+
+        with (
+            patch.object(bot_main, "datetime", _FrozenDatetime),
+            patch.object(bot_main, "PRESERVE_HISTORY_ON_GAP", preserve_on_gap),
+            self.assertLogs(bot_main.logger, level="WARNING"),
+        ):
+            res1 = bot_main.run_four_algorithmic_bots(
+                _MockOracle(), inputs["candles_1d"], inputs["close_5y"], inputs["high_5y"], inputs["low_5y"],
+                inputs["snap"], base_cap=1000.0, cache_bucket={}, base_dir=tmp_path,
+            )
+        return disk_obj, res1
+
+    def test_h3_12d_gap_15m_reinitializes_only_bot_a(self) -> None:
+        from src.strategies.quant_bots_rules import verify_orders_sha256_chain
+
+        with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = pathlib.Path(tmpdir)
-            oracle = _MockOracle()
-            disk_obj = self._copy_seed_ledger(tmp_path)
+            disk_obj, res1 = self._run_12d_gap_scenario(tmp_path, preserve_on_gap=False)
             prev_orders = list(disk_obj["certified_orders"])
             prev_b_eq = list(disk_obj["portfolios"]["bot_b"]["eq_curve"])
             prev_c_eq = list(disk_obj["portfolios"]["bot_c"]["eq_curve"])
             prev_d_eq = list(disk_obj["portfolios"]["bot_d"]["eq_curve"])
 
-            # Simular hueco de 12 días únicamente en BOT A
-            disk_obj["portfolios"]["bot_a"]["last_closed_bar"] = "2026-11-25 00:00"
-            (tmp_path / "bot_state_ledger.json").write_text(json.dumps(disk_obj), encoding="utf-8")
-            bot_main._ledger_mem_invalidate(tmp_path)
-
-            with self.assertLogs(bot_main.logger, level="WARNING"):
-                res1 = bot_main.run_four_algorithmic_bots(
-                    oracle, inputs["candles_1d"], inputs["close_5y"], inputs["high_5y"], inputs["low_5y"],
-                    inputs["snap"], base_cap=1000.0, cache_bucket={}, base_dir=tmp_path,
-                )
-
             self.assertEqual(res1["telemetry"]["bots_reinitialized"], ["bot_a"])
             self.assertEqual(res1["portfolios_state"]["bot_b"]["eq_curve"][: len(prev_b_eq)], prev_b_eq)
             self.assertEqual(res1["portfolios_state"]["bot_c"]["eq_curve"][: len(prev_c_eq)], prev_c_eq)
             self.assertEqual(res1["portfolios_state"]["bot_d"]["eq_curve"][: len(prev_d_eq)], prev_d_eq)
+
+            new_orders = res1["certified_orders_chrono"]
+            self.assertEqual(
+                [o["sha256"] for o in new_orders[: len(prev_orders)]],
+                [o["sha256"] for o in prev_orders],
+            )
+            ok_chain, _, _, errs = verify_orders_sha256_chain(
+                new_orders,
+                res1["ledger_chain"]["anchor_sha256"],
+                res1["ledger_chain"]["chain_root_sha256"],
+            )
+            self.assertTrue(ok_chain, errs)
+
+    def test_wave2_gap_preserves_history_bot_a(self) -> None:
+        from src.strategies.quant_bots_rules import verify_orders_sha256_chain
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = pathlib.Path(tmpdir)
+            disk_obj, res1 = self._run_12d_gap_scenario(tmp_path, preserve_on_gap=True)
+            prev_orders = list(disk_obj["certified_orders"])
+            prev_a = disk_obj["portfolios"]["bot_a"]
+            prev_trades_a = list(prev_a["trades"])
+            after_a = res1["portfolios_state"]["bot_a"]
+
+            self.assertEqual(res1["telemetry"]["bots_reinitialized"], [])
+            self.assertEqual(res1["telemetry"]["bots_history_preserved"], ["bot_a"])
+            self.assertEqual(after_a["inception_utc"], prev_a["inception_utc"])
+            self.assertEqual(after_a["eq_curve"][0], prev_a["eq_curve"][0])
+            self.assertEqual(after_a["trades"][: len(prev_trades_a)], prev_trades_a)
+            self.assertGreater(len(after_a["eq_curve"]), len(prev_a["eq_curve"]))
+            gaps_a = after_a.get("history_gaps") or []
+            self.assertGreaterEqual(len(gaps_a), 1)
+            self.assertEqual(gaps_a[-1]["prev_last_closed_bar"], "2026-11-25 00:00")
 
             new_orders = res1["certified_orders_chrono"]
             self.assertEqual(
@@ -642,6 +692,73 @@ class TestPhase2MemoryHttpWatchdog(unittest.TestCase):
             new_orders = res_stale["certified_orders_chrono"][len(res0["certified_orders_chrono"]) :]
             self.assertFalse(any(o["side_type"] in ("BUY", "LONG", "SHORT") for o in new_orders))
             self.assertTrue(any(o["bot_id"] == "bot_a" and o["coin"] == "SOL" and o["side_type"] == "SELL" for o in new_orders))
+
+
+class TestWave2(unittest.TestCase):
+    def test_env_int_parsing_and_clamping(self) -> None:
+        import main as bot_main
+
+        var_name = "_TEST_WAVE2_PROXY_HOPS"
+        env_clean = {k: v for k, v in os.environ.items() if k != var_name}
+        with patch.dict(os.environ, env_clean, clear=True):
+            self.assertEqual(bot_main._env_int(var_name, 1, 0, 5), 1)
+        with patch.dict(os.environ, {var_name: "1"}, clear=False):
+            self.assertEqual(bot_main._env_int(var_name, 1, 0, 5), 1)
+        with patch.dict(os.environ, {var_name: "abc"}, clear=False), self.assertLogs(bot_main.logger, level="WARNING"):
+            self.assertEqual(bot_main._env_int(var_name, 1, 0, 5), 1)
+        with patch.dict(os.environ, {var_name: "9"}, clear=False), self.assertLogs(bot_main.logger, level="WARNING"):
+            self.assertEqual(bot_main._env_int(var_name, 1, 0, 5), 5)
+
+    def test_source_excerpt_truncation(self) -> None:
+        import main as bot_main
+
+        txt_300 = "\n".join(f"line_{i} = {i}" for i in range(300))
+        ex_300 = bot_main._source_excerpt(txt_300, "big.py", max_lines=80)
+        lines_300 = ex_300.splitlines()
+        self.assertEqual(len(lines_300), 82)
+        self.assertIn("Vista parcial", ex_300)
+        self.assertNotIn("line_80 =", ex_300)
+
+        txt_10 = "\n".join(f"line_{i} = {i}" for i in range(10))
+        ex_10 = bot_main._source_excerpt(txt_10, "small.py", max_lines=80)
+        lines_10 = ex_10.splitlines()
+        self.assertEqual(len(lines_10), 7)
+        self.assertIn("line_4 = 4", ex_10)
+        self.assertNotIn("line_5 = 5", ex_10)
+
+    def test_load_python_source_modules_excerpt_and_test_count(self) -> None:
+        import main as bot_main
+
+        mods, n_tests = bot_main._load_python_source_modules_and_tests(BOT_DIR)
+        self.assertEqual(set(mods.keys()), {"quant_bots_rules.py", "main.py", "test_bots_rules.py"})
+        for lbl, excerpt in mods.items():
+            self.assertLessEqual(len(excerpt.splitlines()), 83, msg=f"Demasiadas líneas en {lbl}")
+            self.assertIn("Vista parcial", excerpt)
+        self.assertEqual(n_tests, 53)
+
+    def test_build_bot_configs_from_flags(self) -> None:
+        import main as bot_main
+
+        with self.assertLogs(bot_main.logger, level="WARNING") as cm:
+            cfgs = bot_main._build_bot_configs_from_flags(["slippage_mode", "use_net_rr", "foo"])
+        self.assertIn("foo", "\n".join(cm.output))
+        self.assertTrue(cfgs["gatekeeper"].use_net_rr)
+        self.assertEqual(cfgs["gatekeeper"].net_rr_min, 1.30)
+        self.assertEqual(cfgs["bot_b"].slippage_mode, "spread_half_plus")
+        self.assertEqual(cfgs["bot_c"].slippage_mode, "spread_half_plus")
+        self.assertEqual(cfgs["bot_d"].slippage_mode, "spread_half_plus")
+        self.assertFalse(cfgs["bot_a"].rank_candidates)
+
+    def test_active_phase3_flags_env_override(self) -> None:
+        import main as bot_main
+
+        env_clean = {k: v for k, v in os.environ.items() if k != "QUANT_PHASE3_FLAGS"}
+        with patch.dict(os.environ, env_clean, clear=True):
+            self.assertEqual(bot_main._active_phase3_flags(), bot_main.PHASE3_WAVE1_FLAGS)
+        with patch.dict(os.environ, {"QUANT_PHASE3_FLAGS": "none"}, clear=False):
+            self.assertEqual(bot_main._active_phase3_flags(), ())
+        with patch.dict(os.environ, {"QUANT_PHASE3_FLAGS": "rank_candidates_a, slippage_b"}, clear=False):
+            self.assertEqual(bot_main._active_phase3_flags(), ("rank_candidates_a", "slippage_b"))
 
 
 if __name__ == "__main__":

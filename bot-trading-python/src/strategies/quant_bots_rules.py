@@ -30,6 +30,8 @@ def fmt_px_dec(val: float) -> float:
         return round(v, 2)
     if v >= 1.0:
         return round(v, 4)
+    if 0.0 < abs(v) < 0.01:
+        return float(f"{v:.6g}")
     return round(v, 5)
 
 

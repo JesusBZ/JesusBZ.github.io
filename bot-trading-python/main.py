@@ -37,9 +37,10 @@ import urllib.request
 import warnings
 from bisect import bisect_left
 from collections import OrderedDict, deque
+from dataclasses import replace
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 for _env_k, _env_v in (
@@ -149,18 +150,136 @@ _RUNTIME_METRICS: Dict[str, Any] = {
     "quote_epoch": 0.0,
     "bar_close_epoch": 0.0,
     "data_veto_code": None,
+    "phase3_flags_active": None,
 }
 _SOURCE_MODULES_CACHE: Dict[str, Tuple[Tuple[Tuple[str, int], ...], Dict[str, str], int]] = {}
 _SOURCE_MODULES_JSON_CACHE: Dict[str, Tuple[Tuple[Tuple[str, int], ...], str, int]] = {}
+_SOURCE_MODULES_META_CACHE: Dict[str, Tuple[Tuple[Tuple[str, int], ...], Dict[str, Dict[str, int]]]] = {}
 _LEDGER_MEM_LOCK = threading.Lock()
 _LEDGER_MEM: Dict[str, Dict[str, Any]] = {}
 _LEDGER_DISK_READS: int = 0
 _LEDGER_RECOVERY_NOTE: str = ""
 _ROLLOVER_DEFERRED: bool = False
-TRUSTED_PROXY_HOPS: int = 1
+
+
+def _env_int(name: str, default: int, lo: int, hi: int) -> int:
+    """Lee un entero desde variables de entorno acotado a [lo, hi] con fallback seguro."""
+    raw = os.environ.get(name)
+    base = max(int(lo), min(int(hi), int(default)))
+    if raw is None or not str(raw).strip():
+        return base
+    try:
+        val = int(str(raw).strip())
+    except ValueError:
+        logger.warning("Variable %s=%r inválida; usando valor por defecto %d.", name, raw, base)
+        return base
+    clamped = max(int(lo), min(int(hi), val))
+    if clamped != val:
+        logger.warning("Variable %s=%d fuera de [%d, %d]; acotada a %d.", name, val, lo, hi, clamped)
+    return clamped
+
+
+TRUSTED_PROXY_HOPS: int = _env_int("TRUSTED_PROXY_HOPS", 1, 0, 5)
 STALE_DATA_MAX_AGE_S: float = 180.0
+SOURCE_EXCERPT_MAX_LINES: int = 80
+# Si un bot quedó fuera de la ventana descargable, se conserva su saldo, curva y operaciones
+# y se reanuda desde el inicio de la ventana disponible en vez de re-inicializarlo.
+PRESERVE_HISTORY_ON_GAP: bool = True
+PHASE3_WAVE1_FLAGS: Tuple[str, ...] = (
+    "rank_candidates_a",
+    "rank_candidates_d",
+    "rt_use_eff_atr",
+    "slippage_b",
+    "slippage_c",
+    "slippage_d",
+)
+
+
+def _active_phase3_flags() -> Tuple[str, ...]:
+    """Devuelve los flags activos de Fase 3 leyendo QUANT_PHASE3_FLAGS si existe, o PHASE3_WAVE1_FLAGS."""
+    if "QUANT_PHASE3_FLAGS" not in os.environ:
+        return PHASE3_WAVE1_FLAGS
+    raw = str(os.environ.get("QUANT_PHASE3_FLAGS") or "").strip().lower()
+    if not raw or raw == "none":
+        return ()
+    tokens = [tok.strip().lower() for tok in raw.split(",") if tok.strip() and tok.strip().lower() != "none"]
+    return tuple(tokens)
+
+
+def _build_bot_configs_from_flags(names: Iterable[str]) -> Dict[str, Any]:
+    """Construye dataclasses de configuración combinando flags canónicos de Fase 3."""
+    cfg_a = BotAConfig()
+    cfg_b = BotBConfig()
+    cfg_c = BotCConfig()
+    cfg_d = BotDConfig()
+    gate = RiskGatekeeperConfig()
+
+    for raw_name in names:
+        tok = str(raw_name or "").strip().lower()
+        if not tok or tok == "none":
+            continue
+        if tok == "use_net_rr":
+            gate = replace(gate, use_net_rr=True, net_rr_min=1.30)
+        elif tok == "rank_candidates_a":
+            cfg_a = replace(cfg_a, rank_candidates=True)
+        elif tok == "rank_candidates_d":
+            cfg_d = replace(cfg_d, rank_candidates=True)
+        elif tok == "rt_use_eff_atr":
+            cfg_a = replace(cfg_a, rt_use_eff_atr=True)
+        elif tok == "slippage_b":
+            cfg_b = replace(cfg_b, slippage_mode="spread_half_plus")
+        elif tok == "slippage_c":
+            cfg_c = replace(cfg_c, slippage_mode="spread_half_plus")
+        elif tok == "slippage_d":
+            cfg_d = replace(cfg_d, slippage_mode="spread_half_plus")
+        elif tok == "slippage_mode":
+            cfg_b = replace(cfg_b, slippage_mode="spread_half_plus")
+            cfg_c = replace(cfg_c, slippage_mode="spread_half_plus")
+            cfg_d = replace(cfg_d, slippage_mode="spread_half_plus")
+        elif tok == "calibrate_probs":
+            cfg_d = replace(cfg_d, calibrate_probs=True)
+        elif tok == "portfolio_governor":
+            gate = replace(gate, portfolio_governor_enabled=True, max_abs_beta=0.60)
+        elif tok == "replay_oi_filter":
+            cfg_c = replace(cfg_c, replay_oi_filter=True)
+        else:
+            logger.warning("Flag de Fase 3 desconocido '%s'; ignorado.", tok)
+
+    return {
+        "bot_a": cfg_a,
+        "bot_b": cfg_b,
+        "bot_c": cfg_c,
+        "bot_d": cfg_d,
+        "gatekeeper": gate,
+    }
+
+
 _BOT_E_LOCK = threading.Lock()
 _BOT_E_RUNNER: Optional[Any] = None
+
+
+def _bot_e_config_from_env():
+    """Construye BotEConfig respetando la variable opcional BOT_E_ALLOWLIST (conservando BTC/ETH)."""
+    from src.strategies.bot_e_scalper import BotEConfig
+
+    base_cfg = BotEConfig()
+    if "BOT_E_ALLOWLIST" not in os.environ:
+        return base_cfg
+    raw = str(os.environ.get("BOT_E_ALLOWLIST") or "").strip().upper()
+    if not raw:
+        return base_cfg
+    if raw == "NONE":
+        return replace(base_cfg, universe_allowlist=())
+    ordered: List[str] = []
+    for anc in base_cfg.anchor_symbols:
+        anc_u = str(anc).upper()
+        if anc_u not in ordered:
+            ordered.append(anc_u)
+    for tok in raw.split(","):
+        sym = tok.strip().upper()
+        if sym and sym not in ordered:
+            ordered.append(sym)
+    return replace(base_cfg, universe_allowlist=tuple(ordered))
 
 
 def _get_bot_e_snapshot() -> Optional[Dict[str, Any]]:
@@ -2447,6 +2566,7 @@ def run_four_algorithmic_bots(
         return pf_new, ens_out_boot
 
     bots_reinitialized: List[str] = []
+    bots_preserved: List[str] = []
 
     if not ledger_ok:
         # ---------------------------------------------------------------------
@@ -2484,6 +2604,43 @@ def run_four_algorithmic_bots(
             "bot_c": _is_bot_recoverable(pfs_disk["bot_c"], min_4h_window_str),
             "bot_d": _is_bot_recoverable(pfs_disk["bot_d"], min_4h_window_str),
         }
+        win_map = {
+            "bot_a": min_15m_window_str,
+            "bot_b": min_1d_window_str,
+            "bot_c": min_4h_window_str,
+            "bot_d": min_4h_window_str,
+        }
+        if PRESERVE_HISTORY_ON_GAP:
+            pfs_disk_mut: Optional[Dict[str, Any]] = None
+            for bk in ("bot_a", "bot_b", "bot_c", "bot_d"):
+                if rec_map.get(bk):
+                    continue
+                pf_raw = pfs_disk.get(bk)
+                if isinstance(pf_raw, dict) and isinstance(pf_raw.get("eq_curve"), list) and len(pf_raw["eq_curve"]) > 0:
+                    if pfs_disk_mut is None:
+                        pfs_disk_mut = dict(pfs_disk)
+                    pf_copy = dict(pf_raw)
+                    old_bar = str(pf_copy.get("last_closed_bar") or "")
+                    gaps = list(pf_copy.get("history_gaps") or [])
+                    gaps.append({
+                        "prev_last_closed_bar": old_bar,
+                        "resumed_from": win_map[bk],
+                        "detected_utc": now_utc.strftime("%Y-%m-%d %H:%M"),
+                    })
+                    pf_copy["history_gaps"] = gaps[-20:]
+                    pf_copy["last_closed_bar"] = win_map[bk]
+                    pfs_disk_mut[bk] = pf_copy
+                    rec_map[bk] = True
+                    bots_preserved.append(bk)
+                    logger.warning(
+                        "%s: hueco de datos detectado (last_closed_bar=%s < %s); historial preservado y reanudado desde %s.",
+                        bk.upper().replace("_", " "),
+                        old_bar,
+                        win_map[bk],
+                        win_map[bk],
+                    )
+            if pfs_disk_mut is not None:
+                pfs_disk = pfs_disk_mut
 
         def _load_recoverable_pf(bk: str) -> Dict[str, Any]:
             pf_obj = _clone_portfolio_state(pfs_disk[bk])
@@ -3519,6 +3676,7 @@ def run_four_algorithmic_bots(
         },
         "fresh_15m": fresh_15m_flag,
         "bots_reinitialized": bots_reinitialized,
+        "bots_history_preserved": bots_preserved,
         "ledger_recovery": _peek_ledger_recovery_note(),
         "data_freshness": {
             "data_age_s": round(float(data_age_15m), 1) if data_age_15m is not None else None,
@@ -3861,6 +4019,21 @@ def _source_modules_signature(base_dir: pathlib.Path) -> Tuple[Dict[str, pathlib
     return files, tuple(sig_parts)
 
 
+def _source_excerpt(txt: str, label: str, max_lines: int = SOURCE_EXCERPT_MAX_LINES) -> str:
+    """Devuelve solo un extracto inicial del código fuente (nunca el archivo completo)."""
+    lines = txt.splitlines()
+    n = len(lines)
+    if n <= 0:
+        return f"\n# ...\n# [Vista parcial: se muestran 0 de 0 líneas de {label}. Código completo restringido por el autor.]\n"
+    k = max(1, n // 2) if n <= max_lines else max(1, int(max_lines))
+    head = "\n".join(lines[:k])
+    return (
+        f"{head}\n"
+        f"# ...\n"
+        f"# [Vista parcial: se muestran {k} de {n} líneas de {label}. Código completo restringido por el autor.]\n"
+    )
+
+
 def _load_python_source_modules_and_tests(base_dir: pathlib.Path) -> Tuple[Dict[str, str], int]:
     files, sig_key = _source_modules_signature(base_dir)
     cache_key = str(base_dir.resolve())
@@ -3869,15 +4042,33 @@ def _load_python_source_modules_and_tests(base_dir: pathlib.Path) -> Tuple[Dict[
         return cached[1], cached[2]
 
     modules: Dict[str, str] = {}
+    meta: Dict[str, Dict[str, int]] = {}
     n_test_methods = 0
     for label, fp in files.items():
         if fp.exists():
             txt = fp.read_text(encoding="utf-8")
-            modules[label] = scrub_secrets(txt)
+            clean_txt = scrub_secrets(txt)
+            lines = clean_txt.splitlines()
+            n_lines = len(lines)
+            shown = 0 if n_lines <= 0 else (max(1, n_lines // 2) if n_lines <= SOURCE_EXCERPT_MAX_LINES else SOURCE_EXCERPT_MAX_LINES)
+            modules[label] = _source_excerpt(clean_txt, label)
+            meta[label] = {"total_lines": n_lines, "shown_lines": shown}
             if label == "test_bots_rules.py":
                 n_test_methods = sum(1 for ln in txt.splitlines() if ln.strip().startswith("def test_"))
     _SOURCE_MODULES_CACHE[cache_key] = (sig_key, modules, n_test_methods)
+    _SOURCE_MODULES_META_CACHE[cache_key] = (sig_key, meta)
     return modules, n_test_methods
+
+
+def _get_python_source_modules_meta(base_dir: pathlib.Path) -> Dict[str, Dict[str, int]]:
+    _, sig_key = _source_modules_signature(base_dir)
+    cache_key = str(base_dir.resolve())
+    cached = _SOURCE_MODULES_META_CACHE.get(cache_key)
+    if cached is not None and cached[0] == sig_key:
+        return cached[1]
+    _load_python_source_modules_and_tests(base_dir)
+    cached_after = _SOURCE_MODULES_META_CACHE.get(cache_key)
+    return cached_after[1] if cached_after is not None else {}
 
 
 def _get_python_source_modules_json(base_dir: pathlib.Path) -> Tuple[str, int]:
@@ -4143,6 +4334,8 @@ def run_cycle(
         _RUNTIME_METRICS["quote_epoch"] = time.time()
 
     logger.info("=== 4. EJECUTANDO 4 ALGORITMOS (15m/1H/1D/4H/MLP) CON CADENA SHA-256 ($1,000 C/U) [MODO=%s] ===", vault_cfg.execution_mode.upper())
+    active_p3_flags = _active_phase3_flags()
+    active_p3_configs = _build_bot_configs_from_flags(active_p3_flags)
     algo_pack = run_four_algorithmic_bots(
         oracle,
         cached_daily["ohlcv_5y"],
@@ -4154,12 +4347,15 @@ def run_cycle(
         cache_bucket=cached_daily,
         base_dir=base_dir,
         defer_bg_ml=daily_rollover_cycle,
+        bot_configs=active_p3_configs,
     )
 
+    algo_pack.setdefault("telemetry", {})["phase3_flags_active"] = list(active_p3_flags)
     df_info = (algo_pack.get("telemetry") or {}).get("data_freshness") or {}
     with _HEALTH_LOCK:
         _RUNTIME_METRICS["bar_close_epoch"] = float(df_info.get("bar_close_epoch") or 0.0)
         _RUNTIME_METRICS["data_veto_code"] = df_info.get("veto_code")
+        _RUNTIME_METRICS["phase3_flags_active"] = list(active_p3_flags)
 
     LAST_CYCLE_ERROR = _consume_ledger_recovery_note()
     lc_meta = algo_pack["ledger_chain"]
@@ -4177,6 +4373,7 @@ def run_cycle(
     )
 
     py_modules_json, n_test_methods = _get_python_source_modules_json(base_dir)
+    py_modules_meta = _get_python_source_modules_meta(base_dir)
 
     suite_items: List[Tuple[str, Any]] = [
         (
@@ -4213,6 +4410,7 @@ def run_cycle(
                 "risk_gatekeeper_verified": True,
             },
         ),
+        ("python_source_meta", py_modules_meta),
         ("python_source_modules", None),
     ]
     bot_e_snap = _get_bot_e_snapshot()
@@ -4440,7 +4638,7 @@ def _resolve_client_ip(
     """
     Resuelve la IP del cliente leyendo el salto contado desde la derecha de X-Forwarded-For
     (el proxy inverso confiable agrega la IP real del cliente al extremo derecho).
-    El valor de TRUSTED_PROXY_HOPS debe verificarse contra la documentación del proxy (p. ej. Render).
+    El valor de TRUSTED_PROXY_HOPS se lee desde la variable de entorno TRUSTED_PROXY_HOPS de Render (por defecto 1).
     """
     peer = (peer_ip or "unknown").strip()[:64] or "unknown"
     if trusted_hops <= 0 or not x_forwarded_for:
@@ -4705,6 +4903,7 @@ def start_suite_http_server(
                     rt_quote_ep = float(_RUNTIME_METRICS.get("quote_epoch") or 0.0)
                     rt_bar_ep = float(_RUNTIME_METRICS.get("bar_close_epoch") or 0.0)
                     rt_veto = _RUNTIME_METRICS.get("data_veto_code")
+                    rt_p3_flags = _RUNTIME_METRICS.get("phase3_flags_active")
                 rss_now_mb, peak_now_mb = get_memory_snapshot_mb()
                 data_age_val = compute_data_age_s(time.time(), rt_quote_ep, rt_bar_ep)
                 bot_e_snap = _get_bot_e_snapshot()
@@ -4747,6 +4946,7 @@ def start_suite_http_server(
                     "last_cycle_duration_s": rt_dur,
                     "data_age_s": round(float(data_age_val), 1) if data_age_val is not None else None,
                     "data_veto_code": rt_veto,
+                    "phase3_flags_active": list(rt_p3_flags) if rt_p3_flags is not None else list(_active_phase3_flags()),
                     "bot_e": bot_e_health,
                 }
                 body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -4780,6 +4980,25 @@ def start_suite_http_server(
                     raw_be = json.dumps(bot_e_snap, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
                 gz_be = gzip.compress(raw_be, compresslevel=6)
                 self._send_json_response(200, raw_be, cors_origin, send_body=send_body, gz_body=gz_be, raw_len=len(raw_be))
+                return
+
+            if clean_path == "/api/bot_e_state":
+                if not rate_limiter.allow(f"data:{client_ip}", max_hits=60, window_sec=60.0):
+                    self._send_json_response(429, b'{"status":"rate_limited"}', cors_origin, send_body=send_body)
+                    return
+                with _BOT_E_LOCK:
+                    runner_be = _BOT_E_RUNNER
+                if runner_be is not None and hasattr(runner_be, "flush_state"):
+                    try:
+                        runner_be.flush_state()
+                    except Exception as exc_fl:
+                        logger.warning("Aviso en flush_state BOT E: %s", exc_fl)
+                be_state_path = base_dir / "bot_e_state.json"
+                if not be_state_path.exists():
+                    self._send_json_response(404, b'{"status":"not_found"}', cors_origin, send_body=send_body)
+                    return
+                raw_len, gz = _cached_file_gz(be_state_path)
+                self._send_json_response(200, b"", cors_origin, send_body=send_body, gz_body=gz, raw_len=raw_len)
                 return
 
             if clean_path == "/history.json":
@@ -4932,9 +5151,12 @@ def main():
     global _BOT_E_RUNNER
     bot_e_runner = None
     if os.environ.get("BOT_E_ENABLED", "0") == "1":
-        from src.strategies.bot_e_runner import BotERunner
+        from src.strategies.bot_e_runner import BotERunner, sync_bot_e_state_from_remote
 
-        bot_e_runner = BotERunner(base_dir=base_dir, start_thread=True)
+        if boot_sync_url:
+            sync_bot_e_state_from_remote(base_dir, boot_sync_url)
+        bot_e_cfg = _bot_e_config_from_env()
+        bot_e_runner = BotERunner(base_dir=base_dir, cfg=bot_e_cfg, start_thread=True)
         with _BOT_E_LOCK:
             _BOT_E_RUNNER = bot_e_runner
         logger.info("BOT E activo (paper)")

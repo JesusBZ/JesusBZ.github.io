@@ -25,6 +25,7 @@ if str(ROOT_DIR) not in sys.path:
 
 import backtest_bots as bt
 from config.settings import SETTINGS
+from main import _build_bot_configs_from_flags as build_configs_for_flags
 from src.strategies.quant_bots_rules import (
     BotAConfig,
     BotBConfig,
@@ -189,6 +190,181 @@ def run_historical_comparison(days_15m: int = 0, days_4h: int = 0) -> Optional[D
     return out
 
 
+_PER_FLAG_SPECS: List[Tuple[str, Tuple[str, ...], str]] = [
+    ("use_net_rr", ("bot_a", "bot_b", "bot_c", "bot_d"), "signal"),
+    ("rank_candidates_a", ("bot_a",), "signal"),
+    ("rank_candidates_d", ("bot_d",), "signal"),
+    ("rt_use_eff_atr", ("bot_a",), "parity_no_offline"),
+    ("slippage_b", ("bot_b",), "slippage"),
+    ("slippage_c", ("bot_c",), "slippage"),
+    ("slippage_d", ("bot_d",), "slippage"),
+    ("calibrate_probs", ("bot_d",), "signal"),
+    ("portfolio_governor", (), "no_offline_model"),
+    ("replay_oi_filter", (), "no_oi_history"),
+]
+
+
+def _decide_signal_flag(
+    off_map: Dict[str, Dict[str, Any]],
+    on_map: Dict[str, Dict[str, Any]],
+    affected: Tuple[str, ...],
+) -> Tuple[bool, str]:
+    reasons: List[str] = []
+    for bk in affected:
+        m_off = off_map[bk]
+        m_on = on_map[bk]
+        if float(m_on["pf"]) < float(m_off["pf"]):
+            reasons.append(f"{bk}: PF {m_on['pf']:.3f} < {m_off['pf']:.3f}")
+        if float(m_on["expectancy_pct"]) < float(m_off["expectancy_pct"]):
+            reasons.append(f"{bk}: Exp {m_on['expectancy_pct']:+.4f}% < {m_off['expectancy_pct']:+.4f}%")
+        if abs(float(m_on["max_dd_pct"])) > abs(float(m_off["max_dd_pct"])) * 1.10:
+            reasons.append(f"{bk}: |MaxDD| {abs(m_on['max_dd_pct']):.3f}% > {abs(m_off['max_dd_pct']) * 1.10:.3f}%")
+        min_closed = max(20, int(0.5 * int(m_off["n_closed"])))
+        if int(m_on["n_closed"]) < min_closed:
+            reasons.append(f"{bk}: n_closed {m_on['n_closed']} < {min_closed}")
+    if not reasons:
+        return True, "ACTIVAR"
+    return False, f"NO ACTIVAR ({'; '.join(reasons)})"
+
+
+def run_per_flag_evaluation(
+    days_15m: int = 60,
+    days_4h: int = 365,
+    with_historical: bool = True,
+    with_synthetic: bool = False,
+) -> Dict[str, Any]:
+    pp_yr = {"bot_a": 96.0 * 365.0, "bot_b": 365.0, "bot_c": 6.0 * 365.0, "bot_d": 6.0 * 365.0}
+    hist_data = _load_local_cache(days_15m=days_15m, days_4h=days_4h) if with_historical else None
+    hist_off: Dict[str, Dict[str, Any]] = {}
+    bars_meta: Dict[str, int] = {}
+    panel_a_off = None
+    reg4h_off = None
+    spread_ref: Dict[str, float] = {}
+    if hist_data is not None:
+        coins = hist_data["coins"]
+        c15, c1h, c4h, c1d, fh = hist_data["c15"], hist_data["c1h"], hist_data["c4h"], hist_data["c1d"], hist_data["funding_hist"]
+        bars_meta = {"15m": len(c15["BTC"]), "1H": len(c1h["BTC"]), "4H": len(c4h["BTC"]), "1D": len(c1d["BTC"])}
+        spread_ref = {c: 1.5 for c in coins}
+        res_c_off, res_d_off, reg4h_off = bt._run_bots_c_d(coins, c4h, fh, RiskGatekeeperConfig())
+        res_b_off = bt._run_bot_b(coins, c1d, RiskGatekeeperConfig())
+        panel_a_off = bt._prepare_bot_a_panel(coins, c15, c1h, reg4h_off)
+        res_a_off = bt._run_bot_a(panel_a_off, coins, BotAConfig(), collect_diag=False, gatekeeper_cfg=RiskGatekeeperConfig())
+        hist_off = {
+            "bot_a": _extract_bt_summary(res_a_off),
+            "bot_b": _extract_bt_summary(res_b_off),
+            "bot_c": _extract_bt_summary(res_c_off),
+            "bot_d": _extract_bt_summary(res_d_off),
+        }
+
+    syn_off: Dict[str, Dict[str, Any]] = {}
+    if with_synthetic:
+        with tempfile.TemporaryDirectory() as tmp0:
+            rep0 = run_synthetic_replay(pathlib.Path(tmp0), bot_configs=None)
+        pfs0 = rep0["run1"]["portfolios_state"]
+        syn_off = {
+            bk: _summarize_bot_trades(pfs0[bk], pfs0[bk]["eq_curve"], pp_yr[bk])
+            for bk in ("bot_a", "bot_b", "bot_c", "bot_d")
+        }
+
+    flags_out: List[Dict[str, Any]] = []
+    for fname, affected, kind in _PER_FLAG_SPECS:
+        cfgs = build_configs_for_flags([fname])
+        hist_on: Dict[str, Dict[str, Any]] = {}
+        if hist_data is not None:
+            coins = hist_data["coins"]
+            c15, c1h, c4h, c1d, fh = hist_data["c15"], hist_data["c1h"], hist_data["c4h"], hist_data["c1d"], hist_data["funding_hist"]
+            if kind in ("parity_no_offline", "no_offline_model", "no_oi_history"):
+                hist_on = {bk: dict(hist_off[bk]) for bk in affected}
+            elif affected == ("bot_a",):
+                ra = bt._run_bot_a(panel_a_off, coins, cfgs["bot_a"], collect_diag=False, gatekeeper_cfg=cfgs["gatekeeper"])
+                hist_on["bot_a"] = _extract_bt_summary(ra)
+            elif affected == ("bot_b",):
+                rb = bt._run_bot_b(coins, c1d, cfgs["gatekeeper"], cfg_b=cfgs["bot_b"], spread_bps_map=spread_ref)
+                hist_on["bot_b"] = _extract_bt_summary(rb)
+            elif set(affected).issubset({"bot_c", "bot_d"}):
+                rc, rd, _ = bt._run_bots_c_d(
+                    coins, c4h, fh, cfgs["gatekeeper"], cfg_c=cfgs["bot_c"], cfg_d=cfgs["bot_d"], spread_bps_map=spread_ref,
+                )
+                if "bot_c" in affected:
+                    hist_on["bot_c"] = _extract_bt_summary(rc)
+                if "bot_d" in affected:
+                    hist_on["bot_d"] = _extract_bt_summary(rd)
+            else:
+                rc, rd, reg4h_on = bt._run_bots_c_d(
+                    coins, c4h, fh, cfgs["gatekeeper"], cfg_c=cfgs["bot_c"], cfg_d=cfgs["bot_d"], spread_bps_map=spread_ref,
+                )
+                rb = bt._run_bot_b(coins, c1d, cfgs["gatekeeper"], cfg_b=cfgs["bot_b"], spread_bps_map=spread_ref)
+                pa = panel_a_off if len(reg4h_on) == len(reg4h_off) else bt._prepare_bot_a_panel(coins, c15, c1h, reg4h_on)
+                ra = bt._run_bot_a(pa, coins, cfgs["bot_a"], collect_diag=False, gatekeeper_cfg=cfgs["gatekeeper"])
+                hist_on = {
+                    "bot_a": _extract_bt_summary(ra),
+                    "bot_b": _extract_bt_summary(rb),
+                    "bot_c": _extract_bt_summary(rc),
+                    "bot_d": _extract_bt_summary(rd),
+                }
+
+        syn_on: Dict[str, Dict[str, Any]] = {}
+        if with_synthetic:
+            if kind in ("parity_no_offline", "no_offline_model", "no_oi_history"):
+                syn_on = {bk: dict(syn_off[bk]) for bk in affected}
+            else:
+                with tempfile.TemporaryDirectory() as tmp1:
+                    rep1 = run_synthetic_replay(pathlib.Path(tmp1), bot_configs=cfgs)
+                pfs1 = rep1["run1"]["portfolios_state"]
+                syn_on = {
+                    bk: _summarize_bot_trades(pfs1[bk], pfs1[bk]["eq_curve"], pp_yr[bk])
+                    for bk in affected
+                }
+
+        if kind == "slippage":
+            activate, decision = True, "ACTIVAR (realismo de costos)"
+        elif kind == "parity_no_offline":
+            activate, decision = True, "ACTIVAR (paridad vivo↔replay; sin efecto medible offline)"
+        elif kind == "no_oi_history":
+            activate, decision = False, "NO ACTIVAR (sin histórico OI en el cliente)"
+        elif kind == "no_offline_model":
+            activate, decision = False, "NO ACTIVAR (sin evidencia offline)"
+        elif hist_data is not None:
+            activate, decision = _decide_signal_flag(hist_off, hist_on, affected)
+        else:
+            activate, decision = False, "NO ACTIVAR (sin datos históricos locales)"
+
+        flags_out.append({
+            "flag": fname,
+            "affected_bots": list(affected),
+            "kind": kind,
+            "activate": bool(activate),
+            "decision": decision,
+            "historical_off": {bk: hist_off[bk] for bk in affected if bk in hist_off},
+            "historical_on": hist_on,
+            "synthetic_off": {bk: syn_off[bk] for bk in affected if bk in syn_off},
+            "synthetic_on": syn_on,
+        })
+
+    return {
+        "bars": bars_meta,
+        "historical_off_all": hist_off,
+        "synthetic_off_all": syn_off,
+        "flags": flags_out,
+        "wave1_flags": [row["flag"] for row in flags_out if row["activate"]],
+    }
+
+
+def _print_per_flag_table(rep: Dict[str, Any]) -> None:
+    print(f"\n=== EVALUACIÓN INDIVIDUAL POR FLAG (bars={rep.get('bars')}) ===")
+    for row in rep["flags"]:
+        print(f"- {row['flag']:<20} -> {row['decision']}")
+        for bk in row["affected_bots"]:
+            m0 = (row.get("historical_off") or {}).get(bk)
+            m1 = (row.get("historical_on") or {}).get(bk)
+            if m0 and m1:
+                print(
+                    f"    {bk.upper()} | OFF: n_cl={m0['n_closed']} PF={m0['pf']:.3f} Exp={m0['expectancy_pct']:+.4f}% MaxDD={m0['max_dd_pct']:.3f}% "
+                    f"-> ON: n_cl={m1['n_closed']} PF={m1['pf']:.3f} Exp={m1['expectancy_pct']:+.4f}% MaxDD={m1['max_dd_pct']:.3f}%"
+                )
+    print(f"WAVE 1 RECOMENDADA: {rep['wave1_flags']}")
+
+
 def _print_table(title: str, comp: Dict[str, Any]) -> None:
     print(f"\n=== {title} ===")
     print(f"{'Bot':<7} | {'Mode':<4} | {'Ops':>6} | {'PF':>6} | {'Exp/Tr%':>9} | {'MaxDD%':>8} | {'Fees$':>8} | {'Ret%':>8}")
@@ -206,25 +382,37 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Comparación offline de flags de Fase 3 (OFF vs ON).")
     parser.add_argument("--synthetic-only", action="store_true", help="Ejecuta solo el escenario sintético determinista.")
     parser.add_argument("--historical-only", action="store_true", help="Ejecuta solo datos históricos de .cache_history/.")
+    parser.add_argument("--per-flag", action="store_true", help="Evalúa cada flag canónico de forma individual y emite decisión.")
+    parser.add_argument("--with-synthetic", action="store_true", help="Con --per-flag, incluye referencia sintética además del histórico.")
     parser.add_argument("--days-15m", type=int, default=0, help="Recortar N días finales de 15m/1H (0 = todo).")
     parser.add_argument("--days-4h", type=int, default=0, help="Recortar N días finales de 4H (0 = todo).")
     parser.add_argument("--out", type=str, default="", help="Ruta JSON opcional para guardar resultados.")
     args = parser.parse_args()
 
     t0 = time.monotonic()
-    payload: Dict[str, Any] = {"configs_on": {k: asdict(v) for k, v in _flags_on_configs().items()}}
-    if not args.historical_only:
-        syn = run_synthetic_comparison()
-        payload["synthetic"] = syn
-        _print_table("COMPARACIÓN SINTÉTICA DETERMINISTA (FLAGS OFF vs ON)", syn)
+    if args.per_flag:
+        rep = run_per_flag_evaluation(
+            days_15m=args.days_15m,
+            days_4h=args.days_4h,
+            with_historical=(not args.synthetic_only),
+            with_synthetic=(bool(args.with_synthetic) or bool(args.synthetic_only)),
+        )
+        payload = rep
+        _print_per_flag_table(rep)
+    else:
+        payload = {"configs_on": {k: asdict(v) for k, v in _flags_on_configs().items()}}
+        if not args.historical_only:
+            syn = run_synthetic_comparison()
+            payload["synthetic"] = syn
+            _print_table("COMPARACIÓN SINTÉTICA DETERMINISTA (FLAGS OFF vs ON)", syn)
 
-    if not args.synthetic_only:
-        hist = run_historical_comparison(days_15m=args.days_15m, days_4h=args.days_4h)
-        if hist is not None:
-            payload["historical"] = hist
-            _print_table(f"COMPARACIÓN HISTÓRICA (.cache_history {hist['bars']})", hist)
-        else:
-            print("\n[AVISO] .cache_history/ no encontrado o incompleto; se omite comparación histórica.")
+        if not args.synthetic_only:
+            hist = run_historical_comparison(days_15m=args.days_15m, days_4h=args.days_4h)
+            if hist is not None:
+                payload["historical"] = hist
+                _print_table(f"COMPARACIÓN HISTÓRICA (.cache_history {hist['bars']})", hist)
+            else:
+                print("\n[AVISO] .cache_history/ no encontrado o incompleto; se omite comparación histórica.")
 
     payload["elapsed_s"] = round(time.monotonic() - t0, 2)
     print(f"\nCompletado en {payload['elapsed_s']:.2f}s")

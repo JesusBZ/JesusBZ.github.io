@@ -26,12 +26,14 @@ GENESIS_HASH_E = hashlib.sha256(b"JBZ-QUANT-ALGO-LEDGER-V5-BOT-E-SCALPER").hexdi
 
 
 def fmt_px_e(val: float) -> float:
-    """Formatea precio con la misma precisión decimal que fmt_px_dec de quant_bots_rules."""
+    """Formatea precio con la misma precisión decimal que fmt_px_dec de quant_bots_rules (y 6 cifras sig. sub-centavo)."""
     v = float(val)
     if v >= 100.0:
         return round(v, 2)
     if v >= 1.0:
         return round(v, 4)
+    if 0.0 < abs(v) < 0.01:
+        return float(f"{v:.6g}")
     return round(v, 5)
 
 
@@ -49,6 +51,7 @@ def iso_min(ts_sec: float) -> str:
 class BotEConfig:
     """
     Configuración determinista de BOT E (USDT-SWAP 5m Maker-First).
+    Verificado por el dueño 2026-12-12: OKX tier Regular SWAP maker 0.02% / taker 0.05%.
     IMPORTANTE: Verifique `fee_maker` y `fee_taker` contra el tier real de su cuenta OKX antes de habilitar.
     """
 
@@ -62,6 +65,14 @@ class BotEConfig:
     max_spread_bps: float = 3.0
     min_turnover_24h_usd: float = 50_000_000.0
     anchor_symbols: Tuple[str, ...] = ("BTC", "ETH")
+    universe_allowlist: Tuple[str, ...] = (
+        "BTC", "ETH", "SOL", "XRP", "DOGE", "ADA", "LINK", "AVAX",
+        "LTC", "BCH", "DOT", "TON", "SUI", "TRX", "NEAR", "APT",
+        "ARB", "OP", "UNI", "AAVE", "ETC", "FIL", "ATOM", "PEPE",
+        "SHIB", "WIF", "ZEC", "BNB", "HYPE", "ONDO", "ENA", "TIA",
+        "INJ", "SEI", "FET", "XLM", "HBAR", "ICP", "CRV", "LDO",
+        "WLD", "JUP", "BONK", "TAO", "RENDER",
+    )
     buffer_bars: int = 300
     bar_sec: int = 300
     poll_sec: float = 5.0
@@ -148,6 +159,11 @@ class BotEConfig:
             raise ValueError("Parámetros de capacidad/buffer fuera de rango")
         if self.max_pos_weight <= 0.0 or self.max_gross <= 0.0 or self.risk_per_trade_pct <= 0.0:
             raise ValueError("Límites de riesgo/sizing deben ser positivos")
+        if self.universe_allowlist:
+            allow_set = set(self.universe_allowlist)
+            missing_anc = [a for a in self.anchor_symbols if a not in allow_set]
+            if missing_anc:
+                raise ValueError(f"anchor_symbols {missing_anc} deben estar incluidos en universe_allowlist")
 
 
 # =============================================================================

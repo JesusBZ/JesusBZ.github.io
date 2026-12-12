@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import deque
 import copy
 from datetime import datetime, timezone
+import gzip
 import json
 import logging
 import os
@@ -283,6 +284,7 @@ class BotERunner:
         self.last_ticker_ts: float = 0.0
         self.last_candle_check_ts: float = 0.0
         self.last_save_ts: float = 0.0
+        self.last_flush_mono: float = -100.0
         self.dirty: bool = False
         self.last_hard_rss_warn_ts: float = 0.0
         self.last_error: str = ""
@@ -448,13 +450,18 @@ class BotERunner:
         max_syms: int,
     ) -> List[str]:
         eq_now = max(100.0, self.engine.current_equity())
+        allow_set = {str(x).upper() for x in self.cfg.universe_allowlist} if self.cfg.universe_allowlist else None
         selected: List[str] = []
         for anc in self.cfg.anchor_symbols:
+            if allow_set is not None and str(anc).upper() not in allow_set:
+                continue
             if anc in tickers and anc in insts:
                 selected.append(anc)
         ranked = []
         for c, tk in tickers.items():
             if c in selected or c not in insts:
+                continue
+            if allow_set is not None and str(c).upper() not in allow_set:
                 continue
             if float(tk.get("spread_bps", 99.0)) > float(self.cfg.max_spread_bps):
                 continue
@@ -672,7 +679,113 @@ class BotERunner:
             "updated_utc": iso_utc(now),
         }
 
+    def flush_state(self, min_interval_sec: float = 10.0) -> bool:
+        """Persiste `bot_e_state.json` bajo demanda, como máximo una vez cada `min_interval_sec`."""
+        with self._lock:
+            now_m = time.monotonic()
+            if (now_m - self.last_flush_mono) < float(min_interval_sec):
+                return False
+            self._persist_state_locked(force=True)
+            self.last_flush_mono = now_m
+            return True
+
     def get_snapshot(self) -> Dict[str, Any]:
         """Devuelve copia JSON-safe del estado actual de BOT E bajo lock."""
         with self._lock:
             return self._snapshot_locked()
+
+
+def _load_valid_local_bot_e_state(state_path: pathlib.Path) -> Optional[Dict[str, Any]]:
+    if not state_path.exists():
+        return None
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("schema") != _BOT_E_SCHEMA:
+            return None
+        orders = list(raw.get("certified_orders") or [])
+        anchor = str(raw.get("anchor_sha256") or GENESIS_HASH_E)
+        root = str(raw.get("chain_root_sha256") or GENESIS_HASH_E)
+        ok, _, _, _ = verify_orders_sha256_chain(orders, anchor, root)
+        return raw if ok else None
+    except Exception:
+        return None
+
+
+def sync_bot_e_state_from_remote(
+    base_dir: pathlib.Path,
+    base_url: str,
+    timeout: float = 12.0,
+) -> bool:
+    """
+    Sincroniza `bot_e_state.json` vía HTTPS desde `/api/bot_e_state` antes de arrancar `BotERunner`
+    en Render para evitar pérdida de historial/cadena SHA-256 ante redeploys en disco efímero.
+    """
+    clean_base = str(base_url or "").strip().rstrip("/")
+    if not clean_base:
+        return False
+    parsed = urlsplit(clean_base)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        return False
+
+    max_bytes = 2 * 1024 * 1024
+    try:
+        ssl_ctx = ssl.create_default_context()
+        ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        req = urllib.request.Request(
+            f"{clean_base}/api/bot_e_state",
+            headers={
+                "Accept": "application/json",
+                "Accept-Encoding": "gzip",
+                "User-Agent": "JBZ-BotE-StateSync/1.0",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=float(timeout), context=ssl_ctx) as resp:
+            raw = resp.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                logger.info("Sincronización BOT E omitida: payload remoto excede 2 MB.")
+                return False
+            enc = str(resp.headers.get("Content-Encoding") or "").lower()
+            if "gzip" in enc:
+                raw = gzip.decompress(raw)
+                if len(raw) > max_bytes:
+                    logger.info("Sincronización BOT E omitida: payload descomprimido excede 2 MB.")
+                    return False
+
+        rem = json.loads(raw.decode("utf-8"))
+        if not isinstance(rem, dict) or rem.get("schema") != _BOT_E_SCHEMA:
+            return False
+        rem_orders = rem.get("certified_orders")
+        if not isinstance(rem_orders, list):
+            return False
+        rem_anchor = str(rem.get("anchor_sha256") or GENESIS_HASH_E)
+        rem_root = str(rem.get("chain_root_sha256") or GENESIS_HASH_E)
+        ok_chain, _, _, _ = verify_orders_sha256_chain(rem_orders, rem_anchor, rem_root)
+        if not ok_chain:
+            logger.info("Sincronización BOT E rechazada: cadena SHA-256 remota inválida.")
+            return False
+
+        state_path = pathlib.Path(base_dir) / "bot_e_state.json"
+        loc = _load_valid_local_bot_e_state(state_path)
+        rem_cum = int(rem.get("cumulative_certified_orders", len(rem_orders)))
+        rem_upd = str(rem.get("updated_utc") or "")
+        if loc is not None:
+            loc_orders = list(loc.get("certified_orders") or [])
+            loc_cum = int(loc.get("cumulative_certified_orders", len(loc_orders)))
+            loc_upd = str(loc.get("updated_utc") or "")
+            if rem_cum < loc_cum or (rem_cum == loc_cum and rem_upd <= loc_upd):
+                return False
+
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        out_bytes = json.dumps(rem, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        if len(out_bytes) > max_bytes:
+            return False
+        tmp_path = state_path.parent / "bot_e_state.json.tmp"
+        with open(tmp_path, "wb") as fp:
+            fp.write(out_bytes)
+            fp.flush()
+        _replace_atomic(tmp_path, state_path)
+        logger.info("Estado BOT E sincronizado desde Render (%d órdenes, raíz %s...).", rem_cum, rem_root[:12])
+        return True
+    except Exception as exc_sync:
+        logger.info("Sincronización previa de BOT E omitida: %s", exc_sync)
+        return False

@@ -46,36 +46,41 @@ def fetch_bot_e_dataset(cache_dir: pathlib.Path, days: int = 60) -> Dict[str, An
     insts = client.get_instruments()
 
     cfg_def = BotEConfig()
-    selected: List[str] = [anc for anc in cfg_def.anchor_symbols if anc in tickers and anc in insts]
+    allow_set = {str(x).upper() for x in cfg_def.universe_allowlist} if cfg_def.universe_allowlist else None
+    anchors_pool: List[str] = [
+        anc for anc in cfg_def.anchor_symbols
+        if anc in tickers and anc in insts and (allow_set is None or anc.upper() in allow_set)
+    ]
     ranked = sorted(
         (
             float(tk["turnover_24h_usd"]),
             c,
         )
         for c, tk in tickers.items()
-        if c not in selected
+        if c not in anchors_pool
         and c in insts
+        and (allow_set is None or str(c).upper() in allow_set)
         and float(tk.get("spread_bps", 99.0)) <= float(cfg_def.max_spread_bps)
         and float(tk.get("turnover_24h_usd", 0.0)) >= float(cfg_def.min_turnover_24h_usd)
     )
-    for _, c in reversed(ranked):
-        if len(selected) >= int(cfg_def.max_symbols):
-            break
-        selected.append(c)
+    candidate_pool = anchors_pool + [c for _, c in reversed(ranked)]
 
-    if len(selected) < 4:
-        raise RuntimeError(f"Universo OKX SWAP insuficiente para replay: {selected}")
+    if len(candidate_pool) < 4:
+        raise RuntimeError(f"Universo OKX SWAP insuficiente para replay: {candidate_pool}")
 
-    spreads = {c: _clip_spread(float(tickers[c].get("spread_bps", 1.2))) for c in selected}
     total_days = int(days) + 2
     now_sec = int(time.time())
     start_sec = now_sec - total_days * 86400
-    min_bars_target = int(days * 288 * 0.75)
+    min_accept_bars = int(round(float(days) * 288.0 * 0.95))
 
+    selected: List[str] = []
+    spreads: Dict[str, float] = {}
     funding_map: Dict[str, List[Tuple[int, float]]] = {}
     bar_counts: Dict[str, int] = {}
 
-    for c in selected:
+    for c in candidate_pool:
+        if len(selected) >= int(cfg_def.max_symbols):
+            break
         inst_id = f"{c}-USDT-SWAP"
         csv_fp = cache_dir / f"{c}_5m.csv.gz"
         rows_by_ts: Dict[int, Tuple[int, float, float, float, float, float]] = {}
@@ -90,7 +95,7 @@ def fetch_bot_e_dataset(cache_dir: pathlib.Path, days: int = 60) -> Dict[str, An
             except Exception:
                 rows_by_ts = {}
 
-        if len(rows_by_ts) < min_bars_target:
+        if len(rows_by_ts) < min_accept_bars:
             after_ms: Optional[int] = None
             max_pages = int((total_days * 288) / 95) + 15
             for _ in range(max_pages):
@@ -108,6 +113,15 @@ def fetch_bot_e_dataset(cache_dir: pathlib.Path, days: int = 60) -> Dict[str, An
                 after_ms = oldest_ts * 1000
 
         ordered = [rows_by_ts[k] for k in sorted(rows_by_ts.keys()) if k >= start_sec]
+        if len(ordered) < min_accept_bars:
+            print(
+                f"[SKIP] {c:<6}: solo {len(ordered)}/{int(days * 288)} velas 5m (<95%); probando siguiente del ranking.",
+                flush=True,
+            )
+            continue
+
+        selected.append(c)
+        spreads[c] = _clip_spread(float(tickers[c].get("spread_bps", 1.2)))
         bar_counts[c] = len(ordered)
         df_out = pd.DataFrame(ordered, columns=["ts", "open", "high", "low", "close", "volume"])
         df_out.to_csv(csv_fp, index=False, compression="gzip")
@@ -129,6 +143,9 @@ def fetch_bot_e_dataset(cache_dir: pathlib.Path, days: int = 60) -> Dict[str, An
             f_after = fpage[0][0] * 1000
         funding_map[c] = [(k, f_by_ts[k]) for k in sorted(f_by_ts.keys())]
         print(f"[FETCH] {c:<6}: {bar_counts[c]} velas 5m (~{bar_counts[c]/288.0:.1f}d), {len(funding_map[c])} funding 8h, spr={spreads[c]:.2f}bps", flush=True)
+
+    if len(selected) < 4:
+        raise RuntimeError(f"Universo OKX SWAP válido (>=95% velas) insuficiente: {selected}")
 
     with gzip.open(cache_dir / "funding_8h.json.gz", "wt", encoding="utf-8") as fh:
         json.dump(funding_map, fh)

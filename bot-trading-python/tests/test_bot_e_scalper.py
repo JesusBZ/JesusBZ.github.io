@@ -1,5 +1,6 @@
 """Tests unitarios y de integración aislada para BOT E (scalper 5m USDT-SWAP Maker-First)."""
 from datetime import datetime, timezone
+import gzip
 import hashlib
 import json
 import os
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import tracemalloc
 import unittest
+from unittest.mock import patch
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -18,13 +21,14 @@ ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.strategies.bot_e_runner import BotERunner
+from src.strategies.bot_e_runner import BotERunner, sync_bot_e_state_from_remote
 from src.strategies.bot_e_scalper import (
     GENESIS_HASH_E,
     BotEConfig,
     BotEEngine,
     MarketInfo,
     SymbolState,
+    fmt_px_e,
     round_contracts_down,
     symbol_tradeable,
 )
@@ -34,6 +38,7 @@ from src.strategies.quant_bots_rules import (
     calc_atr,
     calc_rsi,
     compute_bollinger,
+    fmt_px_dec,
     sign_orders_sha256_chain,
     verify_orders_sha256_chain,
 )
@@ -516,6 +521,207 @@ class TestBotEScalper(unittest.TestCase):
                     bot_main._BOT_E_RUNNER = None
                 httpd.shutdown()
                 httpd.server_close()
+
+    def test_13_sync_bot_e_state_from_remote(self) -> None:
+        """13. Sincronización remota BOT E: adopta remoto mayor, rechaza manipulado y preserva local mayor."""
+
+        def _make_state(n_orders: int, updated_utc: str, tamper: bool = False) -> bytes:
+            raw_trades = [
+                {
+                    "bot_id": "bot_e",
+                    "bot_code": "BOT E",
+                    "time_utc": f"2026-12-10 12:{k:02d} UTC",
+                    "instrument": "BTC-USDT-SWAP",
+                    "side_type": "LONG",
+                    "units": 0.01,
+                    "price": 50000.0 + k,
+                    "bar_low": 49990.0,
+                    "bar_high": 50020.0,
+                    "notional_usd": 500.0,
+                    "fee_usd": 0.10,
+                    "realized_pnl_usd": None,
+                    "realized_pnl_pct": None,
+                }
+                for k in range(n_orders)
+            ]
+            signed, root = sign_orders_sha256_chain(raw_trades, GENESIS_HASH_E)
+            if tamper and signed:
+                signed[0]["price"] = 99999.0
+            payload = {
+                "schema": "bot_e_v1",
+                "genesis_sha256": GENESIS_HASH_E,
+                "anchor_sha256": GENESIS_HASH_E,
+                "chain_root_sha256": root,
+                "cumulative_certified_orders": n_orders,
+                "certified_orders": signed,
+                "engine": BotEEngine(cfg=BotEConfig()).to_state(),
+                "universe": ["BTC", "ETH"],
+                "last_bar_ts": {},
+                "updated_utc": updated_utc,
+            }
+            return json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+        class _MockResp:
+            def __init__(self, body_bytes: bytes, gz: bool = True) -> None:
+                self._data = gzip.compress(body_bytes) if gz else body_bytes
+                self.headers = {"Content-Encoding": "gzip"} if gz else {}
+
+            def read(self, n: int = -1) -> bytes:
+                return self._data[:n] if n >= 0 else self._data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp)
+            local_bytes = _make_state(2, "2026-12-12T10:00:00Z")
+            (p / "bot_e_state.json").write_bytes(local_bytes)
+
+            # (a) Remoto válido con más órdenes -> se adopta
+            rem_more = _make_state(4, "2026-12-12T11:00:00Z")
+            with patch("urllib.request.urlopen", return_value=_MockResp(rem_more, gz=True)):
+                self.assertTrue(sync_bot_e_state_from_remote(p, "https://example.onrender.com"))
+            adopted = json.loads((p / "bot_e_state.json").read_text(encoding="utf-8"))
+            self.assertEqual(adopted["cumulative_certified_orders"], 4)
+
+            # (b) Remoto manipulado -> se rechaza y no cambia local
+            rem_bad = _make_state(6, "2026-12-12T12:00:00Z", tamper=True)
+            with patch("urllib.request.urlopen", return_value=_MockResp(rem_bad, gz=True)):
+                self.assertFalse(sync_bot_e_state_from_remote(p, "https://example.onrender.com"))
+            still_4 = json.loads((p / "bot_e_state.json").read_text(encoding="utf-8"))
+            self.assertEqual(still_4["cumulative_certified_orders"], 4)
+
+            # (c) Remoto con menos órdenes -> conserva local
+            rem_less = _make_state(1, "2026-12-12T09:00:00Z")
+            with patch("urllib.request.urlopen", return_value=_MockResp(rem_less, gz=False)):
+                self.assertFalse(sync_bot_e_state_from_remote(p, "https://example.onrender.com"))
+            still_4_b = json.loads((p / "bot_e_state.json").read_text(encoding="utf-8"))
+            self.assertEqual(still_4_b["cumulative_certified_orders"], 4)
+
+    def test_14_http_api_bot_e_state_404_and_200(self) -> None:
+        """14. Endpoint GET /api/bot_e_state devuelve 404 sin archivo y 200 al existir estado."""
+        import main as bot_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp)
+            httpd = bot_main.start_suite_http_server(p, host="127.0.0.1", port=0)
+            port = httpd.server_address[1]
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bot_e_state", timeout=5)
+                self.assertEqual(ctx.exception.code, 404)
+                body_404 = json.loads(ctx.exception.read().decode("utf-8"))
+                self.assertEqual(body_404, {"status": "not_found"})
+
+                state_obj = {"schema": "bot_e_v1", "cumulative_certified_orders": 0, "certified_orders": []}
+                (p / "bot_e_state.json").write_text(json.dumps(state_obj), encoding="utf-8")
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bot_e_state", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    got = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(got["schema"], "bot_e_v1")
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+    def test_15_select_universe_allowlist_excludes_non_crypto(self) -> None:
+        """15. _select_universe excluye símbolos fuera de allowlist (p. ej. NVDA) aunque tengan mayor turnover."""
+        fake = _FakeBotEOkxClient(symbols=("BTC", "ETH", "SOL", "NVDA"))
+        fake.ticks["NVDA"]["turnover_24h_usd"] = 5_000_000_000.0
+        fake.ticks["SOL"]["turnover_24h_usd"] = 100_000_000.0
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = BotERunner(pathlib.Path(tmp), cfg=BotEConfig(), client=fake, start_thread=False)
+            selected = runner._select_universe(fake.get_swap_tickers(), fake.get_instruments(), max_syms=12)
+        self.assertIn("BTC", selected)
+        self.assertIn("ETH", selected)
+        self.assertIn("SOL", selected)
+        self.assertNotIn("NVDA", selected)
+
+    def test_16_bot_e_config_allowlist_requires_anchors(self) -> None:
+        """16. BotEConfig exige que las anclas estén presentes en universe_allowlist cuando no está vacía."""
+        with self.assertRaises(ValueError):
+            BotEConfig(universe_allowlist=("SOL",))
+
+    def test_17_subcent_price_formatting_and_chain_verification(self) -> None:
+        """17. Formato sub-centavo (PEPE ~4e-6) preserva 6 cifras significativas sin romper precios >= 0.01."""
+        self.assertEqual(fmt_px_e(4.123456e-6), 4.12346e-06)
+        self.assertEqual(fmt_px_dec(4.123456e-6), 4.12346e-06)
+        self.assertEqual(fmt_px_dec(0.25), 0.25)
+        self.assertEqual(fmt_px_dec(1.23456), 1.2346)
+        self.assertEqual(fmt_px_dec(60340.123), 60340.12)
+        self.assertEqual(fmt_px_dec(0.0), 0.0)
+
+        tr = {
+            "bot_id": "bot_e",
+            "bot_code": "BOT E",
+            "time_utc": "2026-12-10 12:00 UTC",
+            "instrument": "PEPE-USDT-SWAP",
+            "side_type": "LONG",
+            "units": 5_000_000.0,
+            "price": 4.1e-6,
+            "bar_low": 4.0e-6,
+            "bar_high": 4.2e-6,
+            "notional_usd": 20.5,
+            "fee_usd": 0.0041,
+            "realized_pnl_usd": None,
+            "realized_pnl_pct": None,
+        }
+        signed, root = sign_orders_sha256_chain([tr], GENESIS_HASH_E)
+        self.assertGreater(signed[0]["price"], 0.0)
+        ok, _, _, errs = verify_orders_sha256_chain(signed, GENESIS_HASH_E, root)
+        self.assertTrue(ok, msg=str(errs))
+
+    def test_18_engine_subcent_pepe_open_close_pnl(self) -> None:
+        """18. Engine abre y cierra posición sintética PEPE (~4e-6, tick=1e-9, ct_val=1e7) con PnL% realista."""
+        eng = BotEEngine(cfg=BotEConfig())
+        px_in = 4.0e-6
+        px_out = 4.08e-6
+        cts, qty = round_contracts_down(200.0, px=px_in, ct_val=1e7, lot_sz=0.1, min_sz=0.1)
+        self.assertGreater(cts, 0.0)
+        ev_open = eng._emit_open(
+            coin="PEPE",
+            setup="S2",
+            side="LONG",
+            contracts=cts,
+            qty_base=qty,
+            px_exec=px_in,
+            b_lo=3.98e-6,
+            b_hi=4.05e-6,
+            sl_px=3.95e-6,
+            tp_px=4.12e-6,
+            atr_entry=3.0e-8,
+            now_ts=1796000400.0,
+            bar_open_ts=1796000100,
+            spread_bps=0.5,
+            tick_sz=1e-9,
+            maker_or_taker="MAKER",
+            fee_rate=eng.cfg.fee_maker,
+            slippage_bps=0.0,
+            telemetry="test_pepe_open",
+            filled_this_bar=False,
+        )
+        pos = eng.positions["PEPE"]
+        self.assertGreater(pos.entry_px, 0.0)
+        self.assertGreater(ev_open["price"], 0.0)
+
+        ev_close = eng._emit_close(
+            pos=pos,
+            px_exec=px_out,
+            b_lo=4.00e-6,
+            b_hi=4.10e-6,
+            now_ts=1796000700.0,
+            action_lbl="TAKE-PROFIT S2 TEST",
+            maker_or_taker="MAKER",
+            fee_rate=eng.cfg.fee_maker,
+            slippage_bps=0.0,
+            telemetry="test_pepe_close",
+        )
+        del eng.positions["PEPE"]
+        self.assertGreater(ev_close["price"], 0.0)
+        self.assertLess(abs(eng.closed_trades[-1]["realized_pnl_pct"]), 50.0)
+        self.assertGreater(eng.closed_trades[-1]["realized_pnl_usd"], 0.0)
 
 
 if __name__ == "__main__":

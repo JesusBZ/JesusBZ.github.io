@@ -1380,6 +1380,8 @@
       max-height: 540px;
       overflow: auto;
       background: #061021;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
     .py-code-scroll-wrap pre.sourceCode.python {
@@ -1393,6 +1395,8 @@
       color: #E2E8F0 !important;
       white-space: pre !important;
       overflow-x: auto !important;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
     .exec-playbook-grid {
@@ -1985,10 +1989,7 @@
                 <button type="button" class="py-code-tab-btn" role="tab" aria-selected="false" data-pymod="main.py">main.py</button>
                 <button type="button" class="py-code-tab-btn" role="tab" aria-selected="false" data-pymod="test_bots_rules.py">test_bots_rules.py</button>
               </div>
-              <div class="py-code-actions-group">
-                <button type="button" class="py-code-action-btn" id="btnCopyPyModule">Copiar Código</button>
-                <button type="button" class="py-code-action-btn" id="btnDownloadPyModule">Descargar .py</button>
-              </div>
+              <div class="py-code-actions-group"></div>
             </div>
             <div class="py-code-module-meta">
               <span id="pyCodeModulePath">bot-trading-python/src/strategies/quant_bots_rules.py</span>
@@ -2689,9 +2690,12 @@
       codeEl.textContent = src;
       if (pathEl) pathEl.textContent = PY_MOD_PATHS[selectedPyMod] || ('bot-trading-python/' + selectedPyMod);
       if (statsEl) {
-        var lineCount = src.split('\n').length;
+        var metaMap = (SUITE && SUITE.python_source_meta) ? SUITE.python_source_meta : {};
+        var modMeta = metaMap[selectedPyMod] || null;
+        var shownLines = (modMeta && Number(modMeta.shown_lines)) ? Number(modMeta.shown_lines) : src.split('\n').length;
+        var totalSuffix = (modMeta && Number(modMeta.total_lines)) ? (' de ' + Number(modMeta.total_lines)) : '';
         var kbSize = (src.length / 1024).toFixed(1);
-        statsEl.textContent = lineCount + ' líneas · ' + kbSize + ' KB · Python 3.11';
+        statsEl.textContent = 'Extracto: ' + shownLines + totalSuffix + ' líneas · ' + kbSize + ' KB · Python 3.11';
       }
       var wrap = codeEl.closest ? codeEl.closest('.py-code-scroll-wrap') : null;
       if (wrap) wrap.scrollTop = 0;
@@ -2708,7 +2712,7 @@
         var nOrders = (SUITE.ledger_chain && SUITE.ledger_chain.total_certified_orders) ? SUITE.ledger_chain.total_certified_orders : 0;
         txtEl.innerHTML = '<strong>' + nCases + ' pruebas de reglas unitarias verificadas (OK)</strong> &middot; ' +
           esc(shaOk) + ' (' + nOrders + ' órdenes) &middot; ' + esc(ohlcOk) + ' &middot; ' + esc(mlpOk) +
-          '. Puedes desplegar o descargar los módulos completos en Python.';
+          '. Vista parcial de solo lectura del código fuente (extracto).';
       }
       renderPythonCodeDrawer();
     }
@@ -5196,58 +5200,12 @@
         });
       }
 
-      var btnCopyPy = document.getElementById('btnCopyPyModule');
-      if (btnCopyPy) {
-        btnCopyPy.addEventListener('click', function() {
-          if (!SUITE || !SUITE.python_source_modules) return;
-          var src = SUITE.python_source_modules[selectedPyMod] || '';
-          if (!src) return;
-          var origTxt = btnCopyPy.textContent;
-          var doneCb = function() {
-            btnCopyPy.textContent = 'Copiado ✓';
-            setTimeout(function() { btnCopyPy.textContent = origTxt; }, 1800);
-          };
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(src).then(doneCb).catch(function() {
-              try {
-                var ta = document.createElement('textarea');
-                ta.value = src;
-                document.body.appendChild(ta);
-                ta.select();
-                document.execCommand('copy');
-                document.body.removeChild(ta);
-                doneCb();
-              } catch (e) {}
-            });
-          } else {
-            try {
-              var ta2 = document.createElement('textarea');
-              ta2.value = src;
-              document.body.appendChild(ta2);
-              ta2.select();
-              document.execCommand('copy');
-              document.body.removeChild(ta2);
-              doneCb();
-            } catch (e2) {}
-          }
-        });
-      }
-
-      var btnDlPy = document.getElementById('btnDownloadPyModule');
-      if (btnDlPy) {
-        btnDlPy.addEventListener('click', function() {
-          if (!SUITE || !SUITE.python_source_modules) return;
-          var src = SUITE.python_source_modules[selectedPyMod] || '';
-          if (!src) return;
-          var blob = new Blob([src], { type: 'text/x-python;charset=utf-8;' });
-          var url = URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = url;
-          a.download = selectedPyMod;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+      var pyCodePre = document.getElementById('pyCodeViewerContent');
+      if (pyCodePre) {
+        ['copy', 'contextmenu', 'dragstart'].forEach(function(evtName) {
+          pyCodePre.addEventListener(evtName, function(ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+          });
         });
       }
     }
