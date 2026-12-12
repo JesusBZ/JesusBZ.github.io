@@ -21,6 +21,13 @@ venv/
 # Temporary atomic dumps
 *.tmp
 *.json.tmp
+*.bak.tmp
+
+# Local ledger backups, quarantines and BOT E runtime state
+bot_state_ledger.json.bak
+bot_state_ledger.corrupt.*.json
+bot_e_state.json
+bot_e_state.corrupt.*.json
 
 # Phase 4 historical backtest cache & local report
 .cache_history/

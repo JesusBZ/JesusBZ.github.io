@@ -31,6 +31,9 @@ from config.settings import SETTINGS
 from src.data_ingestion.okx_bybit_client import COIN_NAMES, MultiExchangeCryptoOracle
 from src.strategies.quant_bots_rules import (
     BotAConfig,
+    BotBConfig,
+    BotCConfig,
+    BotDConfig,
     RiskGatekeeperConfig,
     build_ta_feature_tensor,
     calc_adx_di,
@@ -417,7 +420,13 @@ def _prepare_bot_a_panel(
     }
 
 
-def _run_bot_a(panel: Dict[str, Any], coins: List[str], cfg: BotAConfig, collect_diag: bool = False) -> Dict[str, Any]:
+def _run_bot_a(
+    panel: Dict[str, Any],
+    coins: List[str],
+    cfg: BotAConfig,
+    collect_diag: bool = False,
+    gatekeeper_cfg: RiskGatekeeperConfig = RiskGatekeeperConfig(),
+) -> Dict[str, Any]:
     close_15m = panel["close_15m"]
     open_15m = panel["open_15m"]
     high_15m = panel["high_15m"]
@@ -572,6 +581,7 @@ def _run_bot_a(panel: Dict[str, Any], coins: List[str], cfg: BotAConfig, collect
             regime_code=reg_i,
             spread_bps_map=None,
             risk_mult=reg_mult_map.get(reg_i, 0.85),
+            gatekeeper_cfg=gatekeeper_cfg,
             bar_open_cur={coins[j]: float(o_arr[i, j]) for j in range(n_c)},
         )
         pf_a["dates"].append(ts.strftime("%Y-%m-%d %H:%M"))
@@ -604,7 +614,13 @@ def _run_bot_a(panel: Dict[str, Any], coins: List[str], cfg: BotAConfig, collect
     return out
 
 
-def _run_bot_b(coins: List[str], c1d: Dict[str, pd.DataFrame], gatekeeper_cfg: RiskGatekeeperConfig) -> Dict[str, Any]:
+def _run_bot_b(
+    coins: List[str],
+    c1d: Dict[str, pd.DataFrame],
+    gatekeeper_cfg: RiskGatekeeperConfig,
+    cfg_b: Optional[BotBConfig] = None,
+    spread_bps_map: Optional[Dict[str, float]] = None,
+) -> Dict[str, Any]:
     d_slice = pd.DataFrame({c: c1d[c]["close"] for c in coins}).ffill().dropna()
     d_hi = pd.DataFrame({c: c1d[c]["high"] for c in coins}).reindex(d_slice.index).ffill()
     d_lo = pd.DataFrame({c: c1d[c]["low"] for c in coins}).reindex(d_slice.index).ffill()
@@ -650,6 +666,7 @@ def _run_bot_b(coins: List[str], c1d: Dict[str, pd.DataFrame], gatekeeper_cfg: R
             pf_b, dt_b, coins, d_slice, d_lo, d_hi, d_rets, d_vols, d_vol_rel,
             sma20_d, ema12_d, ema26_d, ema50_d, roc14_d, peak15_d, macd_d_df, bb_pb_d, atr_1d, adx_1d,
             obv_1d=obv_1d, btc_rel_1d=btc_rel_1d, regime_series_1d=reg_series_1d, gatekeeper_cfg=gatekeeper_cfg,
+            spread_bps_map=spread_bps_map, cfg_b=(cfg_b or BotBConfig()),
         )
         invested_flags.append(any(pf_b["units"][c] > 1e-8 for c in coins))
 
@@ -669,7 +686,12 @@ def _run_bots_c_d(
     c4h: Dict[str, pd.DataFrame],
     funding_hist: Dict[str, pd.Series],
     gatekeeper_cfg: RiskGatekeeperConfig,
+    cfg_c: Optional[BotCConfig] = None,
+    cfg_d: Optional[BotDConfig] = None,
+    spread_bps_map: Optional[Dict[str, float]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any], pd.Series]:
+    eff_cfg_c = cfg_c or BotCConfig()
+    eff_cfg_d = cfg_d or BotDConfig()
     close_4h = pd.DataFrame({c: c4h[c]["close"] for c in coins}).ffill().dropna()
     open_4h = pd.DataFrame({c: c4h[c]["open"] for c in coins}).reindex(close_4h.index).ffill()
     high_4h = pd.DataFrame({c: c4h[c]["high"] for c in coins}).reindex(close_4h.index).ffill()
@@ -753,9 +775,10 @@ def _run_bots_c_d(
         yc_flat = lbl_np_4h[s_b:e_b].reshape(-1)
         yr_flat = ret_np_4h[s_b:e_b].reshape(-1)
         valid_m = np.isfinite(yc_flat) & np.isfinite(yr_flat)
+        lim_r = int(eff_cfg_d.train_max_rows)
         chall = fit_supervised_3class_ensemble(
-            x_flat[valid_m][-3600:], yc_flat[valid_m].astype(int)[-3600:], yr_flat[valid_m][-3600:],
-            purge_samples=purge_val, seed=101,
+            x_flat[valid_m][-lim_r:], yc_flat[valid_m].astype(int)[-lim_r:], yr_flat[valid_m][-lim_r:],
+            purge_samples=purge_val, seed=101, calibrate=bool(eff_cfg_d.calibrate_probs),
         )
         champ, _ = govern_champion_challenger(prev_champ, chall, tag)
         return champ
@@ -793,7 +816,7 @@ def _run_bots_c_d(
             ema21_4h, ema55_4h, roc24_4h, macd_h_4h, bb_pctb_4h,
             adx_4h, pdi_4h, mdi_4h, atr_4h, vol_rel_4h, fr_vec,
             oi_vol_ratio_vec=None, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
-            gatekeeper_cfg=gatekeeper_cfg, open_4h=open_4h,
+            gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map, open_4h=open_4h, cfg_c=eff_cfg_c,
         )
         inv_c.append(any(abs(float(pf_c["units"][c])) > 1e-8 for c in coins))
 
@@ -808,7 +831,7 @@ def _run_bots_c_d(
             champ_d, obv_4h=obv_4h, ema200_dist_4h=ema200_dist_4h,
             range_pos_4h=range_pos_4h, btc_rel_4h=btc_rel_4h, rsi_accel_4h=rsi_accel_4h,
             regime_series_4h=reg_series_4h, regime_probs=None,
-            spread_bps_map=None, cross_bps_map=None, gatekeeper_cfg=gatekeeper_cfg,
+            spread_bps_map=spread_bps_map, cross_bps_map=None, gatekeeper_cfg=gatekeeper_cfg, cfg_d=eff_cfg_d,
         )
         inv_d.append(any(float(pf_d["units"][c]) > 1e-8 for c in coins))
 
