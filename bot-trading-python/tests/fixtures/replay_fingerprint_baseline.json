@@ -1,6 +1,15 @@
 {
   "run0": "23e49f7845713339445b7c69d1219268676b4879c1425f92e70c3e43bb270221",
   "run1": "23e49f7845713339445b7c69d1219268676b4879c1425f92e70c3e43bb270221",
+  "run0_ac": "0cabd12d707c0e6a8f9b08ea45555feed6e40d31cf00e08f8b2a1cc20902c4b6",
+  "run1_ac": "0cabd12d707c0e6a8f9b08ea45555feed6e40d31cf00e08f8b2a1cc20902c4b6",
+  "library_versions": {
+    "numpy": "1.24.3",
+    "pandas": "2.0.3",
+    "scipy": "1.10.1",
+    "sklearn": "1.2.2",
+    "arch": "6.0.0"
+  },
   "excluded": [],
   "captured_utc": "2026-12-12T14:02:37Z"
 }

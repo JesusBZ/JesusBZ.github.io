@@ -218,3 +218,18 @@ def fingerprint(res: Dict[str, Any], exclude_bots: Iterable[str] = ()) -> str:
 
     encoded = json.dumps(_canon(payload), sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def current_library_versions() -> Dict[str, str]:
+    """Devuelve las versiones de librerías numéricas/ML que afectan ULP flotantes multi-OS."""
+    import arch
+    import scipy
+    import sklearn
+
+    return {
+        "numpy": str(np.__version__),
+        "pandas": str(pd.__version__),
+        "scipy": str(scipy.__version__),
+        "sklearn": str(sklearn.__version__),
+        "arch": str(arch.__version__),
+    }

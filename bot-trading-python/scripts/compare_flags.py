@@ -72,10 +72,33 @@ def _summarize_bot_trades(pf: Dict[str, Any], eq_curve: List[float], periods_per
 
 def _flags_on_configs() -> Dict[str, Any]:
     return {
-        "bot_a": BotAConfig(rank_candidates=True, rt_use_eff_atr=True),
+        "bot_a": BotAConfig(
+            rank_candidates=True,
+            rt_use_eff_atr=True,
+            asymmetric_exit_tuning=True,
+            partial_tp_atr=2.50,
+            partial_tp_frac=0.25,
+            trail_activate_atr=1.75,
+            trail_dist_atr=1.60,
+            min_atr_pct=0.0048,
+            min_adx_1h_trend=22.0,
+            min_vol_rel_trend=1.18,
+        ),
         "bot_b": BotBConfig(slippage_mode="spread_half_plus"),
-        "bot_c": BotCConfig(slippage_mode="spread_half_plus", replay_oi_filter=True),
-        "bot_d": BotDConfig(rank_candidates=True, slippage_mode="spread_half_plus", calibrate_probs=True),
+        "bot_c": BotCConfig(
+            slippage_mode="spread_half_plus",
+            replay_oi_filter=True,
+            exit_hysteresis=True,
+            use_swap_candles=True,
+        ),
+        "bot_d": BotDConfig(
+            rank_candidates=True,
+            slippage_mode="spread_half_plus",
+            fetch_bars_4h=2400,
+            train_max_rows=14400,
+            calibrate_probs=True,
+            brier_skill_gate=True,
+        ),
         "gatekeeper": RiskGatekeeperConfig(use_net_rr=True, net_rr_min=1.30, portfolio_governor_enabled=True, max_abs_beta=0.60),
     }
 
@@ -195,10 +218,15 @@ _PER_FLAG_SPECS: List[Tuple[str, Tuple[str, ...], str]] = [
     ("rank_candidates_a", ("bot_a",), "signal"),
     ("rank_candidates_d", ("bot_d",), "signal"),
     ("rt_use_eff_atr", ("bot_a",), "parity_no_offline"),
+    ("tune_bot_a", ("bot_a",), "signal"),
     ("slippage_b", ("bot_b",), "slippage"),
     ("slippage_c", ("bot_c",), "slippage"),
     ("slippage_d", ("bot_d",), "slippage"),
+    ("exit_hysteresis_c", ("bot_c",), "signal"),
+    ("swap_candles_c", ("bot_c",), "no_offline_swap"),
+    ("option_a_4h", ("bot_d",), "signal"),
     ("calibrate_probs", ("bot_d",), "signal"),
+    ("brier_skill_gate", ("bot_d",), "signal"),
     ("portfolio_governor", (), "no_offline_model"),
     ("replay_oi_filter", (), "no_oi_history"),
 ]
@@ -273,7 +301,7 @@ def run_per_flag_evaluation(
         if hist_data is not None:
             coins = hist_data["coins"]
             c15, c1h, c4h, c1d, fh = hist_data["c15"], hist_data["c1h"], hist_data["c4h"], hist_data["c1d"], hist_data["funding_hist"]
-            if kind in ("parity_no_offline", "no_offline_model", "no_oi_history"):
+            if kind in ("parity_no_offline", "no_offline_model", "no_oi_history", "no_offline_swap"):
                 hist_on = {bk: dict(hist_off[bk]) for bk in affected}
             elif affected == ("bot_a",):
                 ra = bt._run_bot_a(panel_a_off, coins, cfgs["bot_a"], collect_diag=False, gatekeeper_cfg=cfgs["gatekeeper"])
@@ -305,7 +333,7 @@ def run_per_flag_evaluation(
 
         syn_on: Dict[str, Dict[str, Any]] = {}
         if with_synthetic:
-            if kind in ("parity_no_offline", "no_offline_model", "no_oi_history"):
+            if kind in ("parity_no_offline", "no_offline_model", "no_oi_history", "no_offline_swap"):
                 syn_on = {bk: dict(syn_off[bk]) for bk in affected}
             else:
                 with tempfile.TemporaryDirectory() as tmp1:
@@ -322,6 +350,8 @@ def run_per_flag_evaluation(
             activate, decision = True, "ACTIVAR (paridad vivo↔replay; sin efecto medible offline)"
         elif kind == "no_oi_history":
             activate, decision = False, "NO ACTIVAR (sin histórico OI en el cliente)"
+        elif kind == "no_offline_swap":
+            activate, decision = True, "ACTIVAR (paridad SWAP 4H en vivo; requiere feed SWAP online)"
         elif kind == "no_offline_model":
             activate, decision = False, "NO ACTIVAR (sin evidencia offline)"
         elif hist_data is not None:

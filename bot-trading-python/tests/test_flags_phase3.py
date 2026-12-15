@@ -29,8 +29,9 @@ from src.strategies.quant_bots_rules import (
     step_bot_a_microtrading,
     step_realtime_futures_protections,
     step_realtime_spot_protections,
+    verify_orders_sha256_chain,
 )
-from tests._replay_harness import build_synthetic_market_inputs, fingerprint, run_synthetic_replay
+from tests._replay_harness import build_synthetic_market_inputs, current_library_versions, fingerprint, run_synthetic_replay
 
 
 BASELINE_FIXTURE = ROOT_DIR / "tests" / "fixtures" / "replay_fingerprint_baseline.json"
@@ -49,8 +50,27 @@ class TestPhase3Flags(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp_dir:
             res = run_synthetic_replay(pathlib.Path(tmp_dir), bot_configs=default_cfgs)
-        self.assertEqual(fingerprint(res["run0"]), expected["run0"])
-        self.assertEqual(fingerprint(res["run1"]), expected["run1"])
+        self.assertEqual(fingerprint(res["run0"], exclude_bots=("bot_b", "bot_d")), expected["run0_ac"])
+        self.assertEqual(fingerprint(res["run1"], exclude_bots=("bot_b", "bot_d")), expected["run1_ac"])
+        if current_library_versions() == expected.get("library_versions"):
+            self.assertEqual(fingerprint(res["run0"]), expected["run0"])
+            self.assertEqual(fingerprint(res["run1"]), expected["run1"])
+        else:
+            with tempfile.TemporaryDirectory() as tmp_dir2:
+                res2 = run_synthetic_replay(pathlib.Path(tmp_dir2), bot_configs=default_cfgs)
+            self.assertEqual(fingerprint(res["run0"]), fingerprint(res2["run0"]))
+            self.assertEqual(fingerprint(res["run1"]), fingerprint(res2["run1"]))
+            for run_res in (res["run0"], res["run1"]):
+                lc = run_res["ledger_chain"]
+                ok, _, _, errs = verify_orders_sha256_chain(
+                    run_res["certified_orders_chrono"],
+                    lc["anchor_sha256"],
+                    lc["chain_root_sha256"],
+                )
+                self.assertTrue(ok, msg=f"Errores cadena SHA-256: {errs}")
+                for bk in ("bot_a", "bot_b", "bot_c", "bot_d"):
+                    eq = run_res["portfolios_state"][bk]["eq_curve"]
+                    self.assertTrue(len(eq) > 0 and all(float(v) > 0.0 for v in eq))
 
     def test_s1_gatekeeper_net_rr_veto_and_approval(self) -> None:
         """S1: evaluate_risk_gatekeeper evalúa RR neto tras costos solo cuando use_net_rr=True."""
@@ -344,9 +364,12 @@ class TestPhase3Flags(unittest.TestCase):
             self.assertTrue(any("fetch_oi_history" in m for m in cm.output))
 
     def test_s6_bot_d_config_validation_and_platt_calibration(self) -> None:
-        """S6: BotDConfig valida fetch_bars_4h<=1000 y calibrate=True ajusta calibradores Platt válidos."""
+        """S6 / Opción A: BotDConfig valida fetch_bars_4h<=3000 y calibrate=True ajusta calibradores Platt válidos."""
+        cfg_ok = BotDConfig(fetch_bars_4h=2400, train_max_rows=14400)
+        self.assertEqual(cfg_ok.fetch_bars_4h, 2400)
+        self.assertEqual(cfg_ok.train_max_rows, 14400)
         with self.assertRaises(ValueError):
-            BotDConfig(fetch_bars_4h=1200)
+            BotDConfig(fetch_bars_4h=3200)
         with self.assertRaises(ValueError):
             BotDConfig(slippage_mode="invalido")
 

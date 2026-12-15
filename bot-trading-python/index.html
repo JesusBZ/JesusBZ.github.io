@@ -1815,7 +1815,7 @@
         <div class="kpi-exec-box emerald" id="kpiCardBotA">
           <span class="kpi-exec-tag">Bot A &bull; Microtrading Intradía</span>
           <span class="kpi-exec-val" id="kpiHeroBotA">$1,000.00</span>
-          <span class="kpi-exec-meta" id="kpiHeroBotAMeta">EMA 9/21/55 + ADX 1H &ge; 20 + ATR &ge; 0.36%: SL 2.00x, Parcial 45% (1.75x) y TP 3.60x ATR.</span>
+          <span class="kpi-exec-meta" id="kpiHeroBotAMeta">EMA 9/21/55 + ADX 1H &ge; 22 + ATR &ge; 0.48% (RR Neto &ge; 1.30): SL 2.00x, Parcial 25% (2.50x) y Trailing 1.60x ATR.</span>
         </div>
         <div class="kpi-exec-box" id="kpiCardBotB">
           <span class="kpi-exec-tag">Bot B &bull; Decisión Diaria (1D)</span>
@@ -1825,7 +1825,7 @@
         <div class="kpi-exec-box gold" id="kpiCardBotCD">
           <span class="kpi-exec-tag">Bot C (Futuros) &amp; Bot D (MLP)</span>
           <span class="kpi-exec-val" id="kpiHeroBotCD">$1,000 vs $1,000</span>
-          <span class="kpi-exec-meta" id="kpiHeroBotCDMeta">SWAP 4H (SL 2.85x ATR + Delta + Carry 8h) y MLP nativo 4H&rarr;4H con triple salida ATR.</span>
+          <span class="kpi-exec-meta" id="kpiHeroBotCDMeta">Velas SWAP 4H + Histéresis (SL 2.85x ATR + Carry 8h) y Ensemble 4H Calibrado (2,400 velas + Compuerta Brier).</span>
         </div>
       </div>
 
@@ -2180,10 +2180,10 @@
         <div class="dossier-grid">
           <div class="dossier-card da">
             <h4>BOT A &bull; Microtrading Intradía por Impulso, Flujo OBV y Régimen GMM (15m / 1H)</h4>
-            <div class="dossier-formula">Entrada: EMA<sub>9</sub> &gt; EMA<sub>21</sub> &and; EMA<sub>200</sub> &and; ADX<sub>1H</sub> &ge; 20 &and; OBV &ge; 0 &and; Vol &ge; 1.08&middot;SMA<sub>20</sub></div>
+            <div class="dossier-formula">Entrada: EMA<sub>9</sub> &gt; EMA<sub>21</sub> &and; EMA<sub>200</sub> &and; ADX<sub>1H</sub> &ge; 22 &and; ATR &ge; 0.48% &and; Vol &ge; 1.18&middot;SMA<sub>20</sub></div>
             <ul class="dossier-list">
-              <li><strong>Regla de Entrada Intradía (960 velas 15m):</strong> Activa compras cuando convergen alineación rápida (EMA<sub>9</sub> &gt; EMA<sub>21</sub> sobre régimen 1H y soporte estructural <code>EMA<sub>200</sub></code>), fuerza tendencial <code>ADX<sub>1H</sub> &ge; 20</code>, rango neto de costos <code>ATR/Precio &ge; 0.36%</code>, pendiente positiva de flujo <strong>OBV</strong>, expansión <code>MACD(12,26,9)</code>, Momentum <code>ROC(10) &gt; 0.35%</code>, <code>RSI(14)</code> en [48, 70] y volumen <code>&ge; 1.08&times; SMA<sub>20</sub></code>, o ante recuperación confirmada de Bollinger fuera de régimen bajista (<code>%B</code> con <code>Vol &ge; 1.25&times;</code>). Si ningún par satisface esperanza neta positiva, preserva el 100% del capital en liquidez <code>USDT</code>.</li>
-              <li><strong>Presupuesto de Riesgo y Salida Causal:</strong> Ejecuta con tarifa <em>Taker + Slippage</em> (0.12% por tramo = 0.10% taker + 2 bps) validada por <code>RiskGatekeeper</code>, modulando el riesgo base del <strong>0.50%</strong> (banda efectiva <strong>0.25%–0.55%</strong> según régimen GMM) con filtro de liquidez <code>spread &le; 12 bps</code> y divergencia <code>&le; 45 bps</code>, fijando <code>SL = P<sub>0</sub> &minus; 2.00&middot;ATR<sub>14</sub></code>, <strong>toma parcial del 45% en <code>+1.75&middot;ATR<sub>14</sub></code></strong> (<code>&ge; $12/tramo</code>) y objetivo <code>TP = P<sub>0</sub> + 3.60&middot;ATR<sub>14</sub></code>, enfriamiento de 8 barras tras stop, límite diario de &minus;2.00% y freno por drawdown rodante en &minus;8.50% con reentrada escalonada.</li>
+              <li><strong>Regla de Entrada Intradía Priorizada (960 velas 15m):</strong> Activa compras priorizando candidatos por score de calidad (<code>Vol_rel &middot; ROC10 / ATR%</code>) cuando convergen alineación rápida (EMA<sub>9</sub> &gt; EMA<sub>21</sub> sobre régimen 1H y soporte estructural <code>EMA<sub>200</sub></code>), fuerza tendencial <code>ADX<sub>1H</sub> &ge; 22</code>, rango neto de costos <code>ATR/Precio &ge; 0.48%</code>, flujo <strong>OBV</strong>, expansión <code>MACD(12,26,9)</code>, Momentum <code>ROC(10) &gt; 0.35%</code>, <code>RSI(14)</code> en [48, 70] y volumen <code>&ge; 1.18&times; SMA<sub>20</sub></code>, o ante recuperación confirmada de Bollinger fuera de régimen bajista (<code>%B</code> con <code>Vol &ge; 1.25&times;</code>).</li>
+              <li><strong>Presupuesto de Riesgo Asimétrico y RR Neto:</strong> Ejecuta con tarifa <em>Taker + Slippage</em> (0.12% por tramo) exigiendo ratio Riesgo/Beneficio <strong>neto de comisiones &ge; 1.30</strong>, filtro de liquidez <code>spread &le; 12 bps</code>, protecciones en tiempo real basadas en <code>ATR efectivo</code>, <code>SL = P<sub>0</sub> &minus; 2.00&middot;ATR<sub>14</sub></code>, <strong>toma parcial reducida al 25% en <code>+2.50&middot;ATR<sub>14</sub></code></strong>, <em>trailing</em> causal <code>1.60&middot;ATR<sub>14</sub></code> desde <code>+1.75&middot;ATR<sub>14</sub></code> (sin cierre prematuro EMA 9/21), objetivo <code>TP = P<sub>0</sub> + 3.60&middot;ATR<sub>14</sub></code> y freno por drawdown rodante en &minus;8.50%.</li>
             </ul>
           </div>
 
@@ -2198,19 +2198,19 @@
 
           <div class="dossier-card dc">
             <h4>BOT C &bull; Estrategia Posicional de Largos y Futuros SWAP con Open Interest (4H)</h4>
-            <div class="dossier-formula">Largo/Corto: EMA<sub>21/55</sub> &and; &plusmn;DI + Carry<sub>8h</sub> + Ratio(OI/Vol) + OBV &nbsp;|&nbsp; Desapalancamiento Gradual DD</div>
+            <div class="dossier-formula">SWAP 4H: EMA<sub>21/55</sub> &and; &plusmn;DI + Hist&eacute;resis + Carry<sub>8h</sub> + Ratio(OI/Vol<sub>SWAP</sub>) + OBV</div>
             <ul class="dossier-list">
-              <li><strong>Regla Direccional Dual, Open Interest y Carry 8h:</strong> Opera contratos perpetuos <code>*-USDT-SWAP</code> combinando estructura <code>EMA 21 / 55</code>, <code>%B</code>, <code>ROC(24)</code>, <code>ADX(14) &gt; 19</code>, flujo acumulado <strong>OBV</strong>, carry de financiamiento cada <code>8h</code> y confirmación de <strong>Open Interest SWAP / Volumen</strong> desde libros públicos OKX/Bybit, ejecutando <strong>rebalanceo delta</strong> para ajustes <code>&ge; $75</code>.</li>
-              <li><strong>Reducción Progresiva de Riesgo y Cortes 4H:</strong> Valida cada apertura y ampliación bajo <code>RiskGatekeeper</code>, mantiene apalancamiento bruto <code>&le; 1.05&times;</code> (con ajuste por correlación cruzada BTC), reduce exposición a <code>0.55&times;</code> ante drawdowns de &minus;8.5% y evalúa tanto en tiempo real como al cierre 4H <code>SL = 2.85&middot;ATR<sub>14</sub></code>, <em>trailing</em> <code>1.85&middot;ATR<sub>14</sub></code> tras <code>+2.40&middot;ATR<sub>14</sub></code>, enfriamiento anti-<em>whipsaw</em> de 8h–12h tras stop y objetivo <code>TP = 3.60&middot;ATR<sub>14</sub></code>.</li>
+              <li><strong>Velas Nativas USDT-SWAP, Histéresis y Carry 8h:</strong> Opera contratos perpetuos <code>*-USDT-SWAP</code> alimentados directamente con <strong>velas cerradas confirmadas 4H USDT-SWAP</strong> (<code>OKX API v5</code> con respaldo KuCoin Futures / Bybit Linear), combinando <code>EMA 21 / 55</code>, <code>%B</code>, <code>ROC(24)</code>, <code>ADX(14) &gt; 20</code>, <strong>histéresis de salida anti-whipsaw</strong> (separa criterios estrictos de entrada frente a bandas holgadas de mantenimiento mientras el régimen continúa vigente), flujo <strong>OBV</strong>, carry <code>8h</code> y ratio <strong>Open Interest / Volumen SWAP</strong>.</li>
+              <li><strong>Slippage Explícito y Cortes 4H:</strong> Valida cada apertura y rebalanceo delta (<code>&ge; $75</code>) bajo <code>RiskGatekeeper</code> con <em>slippage</em> explícito (<code>spread/2 + 1.0 bps</code>), mantiene apalancamiento bruto <code>&le; 0.70&times;</code> (ajustado por correlación cruzada BTC), desapalanca a <code>0.45&times;</code> ante drawdowns y evalúa <code>SL = 2.85&middot;ATR<sub>14</sub></code>, <em>trailing</em> <code>1.95&middot;ATR<sub>14</sub></code> tras <code>+2.00&middot;ATR<sub>14</sub></code>, enfriamiento de 8h–12h y objetivo <code>TP = 4.56&middot;ATR<sub>14</sub></code>.</li>
             </ul>
           </div>
 
           <div class="dossier-card dd">
             <h4>BOT D &bull; Ensemble Supervisado Triple-Barrera y Régimen GMM (4H &bull; 3-Clases)</h4>
-            <div class="dossier-formula">P&#770;(Alza | Lateral | Baja) = 0.44&middot;HGB + 0.26&middot;MLP + 0.15&middot;LogReg + 0.15&middot;GMM(15 Vars Causal)</div>
+            <div class="dossier-formula">P&#770;(Alza | Lateral | Baja) = Platt<sub>OOS</sub>(0.44&middot;HGB + 0.26&middot;MLP + 0.15&middot;LogReg + 0.15&middot;GMM)</div>
             <ul class="dossier-list">
-              <li><strong>Etiquetado Triple-Barrera, Purga Temporal y Reestimación Walk-Forward OOS:</strong> Combina <strong>HistGradientBoosting (44%)</strong>, <strong>MLP(32,16) (26%)</strong>, <strong>Regresión Logística L2 (15%)</strong> y <strong>Prior GMM Bayesiano (15%)</strong> entrenados mediante tensor vectorizado 3D sobre <strong>15 variables ortogonales</strong> (EMAs, <code>EMA 200</code>, Bollinger, ROC, MACD, RSI y su aceleración, Estocástico <code>%K</code>, <code>OBV</code>, canal mín-máx, correlación/fuerza relativa frente a <strong>BTC</strong> y volumen) con etiquetas <strong>Triple-Barrera</strong> alineadas (<code>TP 2.40&middot;ATR</code> vs <code>SL 1.45&middot;ATR</code>, horizonte <code>h=6</code>), purga de 48 muestras y gobernanza Champion-Challenger anclada a <em>High-Water Mark</em> OOS.</li>
-              <li><strong>Control Pre-Ejecución de Capital y Salidas ATR:</strong> Valida cada orden bajo el módulo <code>RiskGatekeeper</code> (riesgo efectivo <strong>0.25%–0.55%</strong>, divergencia OKX/Bybit <code>&le; 45 bps</code>, spread <code>&le; 12 bps</code>, parada DD acumulada &minus;8.5%), exigiendo confirmación de fuerza relativa frente a <strong>BTC</strong> y volumen, con toma parcial <code>45%</code> a <code>1.35&middot;ATR</code> (<code>&ge; $12/tramo</code>), expiración temporal tras 6 velas si <code>Prob &lt; 52%</code> y <em>trailing</em> causal.</li>
+              <li><strong>Histórico Extendido 2,400 Velas 4H y Calibración Platt OOS:</strong> Entrena sobre <strong>2,400 velas 4H paginadas (~400 días / hasta 14,400 muestras)</strong> combinando <strong>HistGradientBoosting (44%)</strong>, <strong>MLP(32,16) (26%)</strong>, <strong>Regresión Logística L2 (15%)</strong> y <strong>Prior GMM Bayesiano (15%)</strong> con <strong>calibración logística Platt OOS</strong> sobre <strong>15 variables ortogonales</strong> y etiquetas <strong>Triple-Barrera</strong> (<code>TP 2.40&middot;ATR</code> vs <code>SL 1.45&middot;ATR</code>, horizonte <code>h=6</code>, purga de 48 muestras), priorizando candidatos por convicción neta.</li>
+              <li><strong>Compuerta Brier Skill y Salidas ATR:</strong> Incorpora la <strong>compuerta Brier Skill Score OOS</strong> (veta nuevas compras cuando <code>BSS &lt; &minus;0.05</code> y escala el riesgo a <code>0.65&times;</code> si <code>BSS &lt; 0</code>, manteniendo activas las salidas), opera con umbrales calibrados, <em>slippage</em> explícito, divergencia cruzada (OKX/KuCoin/Kraken) <code>&le; 45 bps</code>, toma parcial <code>45%</code> en <code>1.35&middot;ATR</code> y <em>trailing</em> <code>1.30&middot;ATR</code>.</li>
             </ul>
           </div>
         </div>
@@ -2345,7 +2345,7 @@
           <div class="exec-playbook-card amber">
             <h4>3. Especialización por Horizonte: Microtrading, Diario y Futuros</h4>
             <p>
-              Cada algoritmo captura una fuente distinta de alfa técnico: <strong>Bot A</strong> opera impulsos <code>15m/1H</code> con filtro <code>ADX</code>, toma parcial 45% y trailing causal; <strong>Bot B (1D)</strong> comprime la rotación con penalización <code>L1</code> y salida <em>Chandelier 2.30&times; ATR</em>; y <strong>Bot C (SWAP)</strong> combina largos y coberturas cortas perpetuas con rebalanceo delta, carry 8h y protección cada vela 4H.
+              Cada algoritmo captura una fuente distinta de alfa técnico: <strong>Bot A</strong> opera impulsos <code>15m/1H</code> con RR neto &ge; 1.30, parcial 25% (+2.50&times; ATR) y trailing amplio; <strong>Bot B (1D)</strong> comprime la rotación con penalización <code>L1</code> y salida <em>Chandelier 2.30&times; ATR</em>; <strong>Bot C (SWAP)</strong> utiliza velas nativas <code>4H USDT-SWAP</code> con histéresis anti-whipsaw y carry 8h; y <strong>Bot D</strong> entrena su ensemble calibrado Platt sobre <strong>2,400 velas 4H</strong> protegido por compuerta Brier Skill.
             </p>
           </div>
           <div class="exec-playbook-card crimson">
@@ -3464,19 +3464,6 @@
             renderLatestOpsAndSlidingMonitor();
             return null;
           }
-          var byCat = isFuturesSwap ? 'linear' : 'spot';
-          return fetch('https://api.bybit.com/v5/market/kline?category=' + byCat + '&symbol=' + encodeURIComponent(coin + 'USDT') + '&interval=1&limit=45')
-            .then(function(r2) { return r2.ok ? r2.json() : null; });
-        })
-        .then(function(byRes) {
-          if (byRes && byRes.result && byRes.result.list && byRes.result.list.length >= 5) {
-            var rowsB = byRes.result.list.slice().reverse();
-            LIVE_TAPE[instKey] = {
-              times: rowsB.map(function(rw) { return new Date(parseInt(rw[0], 10)).toISOString().slice(11, 19); }),
-              prices: rowsB.map(function(rw) { return fmtPxNum(parseFloat(rw[4])); }),
-              vols: rowsB.map(function(rw) { return Number(parseFloat(rw[6] || 0).toFixed(2)); })
-            };
-          }
           LIVE_TAPE_LOADING[instKey] = false;
           renderLatestOpsAndSlidingMonitor();
         })
@@ -3643,38 +3630,35 @@
       }
     }
 
-    // Conciliación periódica dual REST: OKX API v5 + Bybit API v5
+    // Conciliación periódica dual REST desde OKX API v5 (SPOT + SWAP con soporte CORS nativo; Bybit/Kraken vía backend)
     function syncDualExchangeBooksRest() {
       var pOkx = fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT')
         .then(function(r) { return r.ok ? r.json() : null; })
         .catch(function() { return null; });
 
-      var pBybit = fetch('https://api.bybit.com/v5/market/tickers?category=spot')
+      var pOkxSwap = fetch('https://www.okx.com/api/v5/market/tickers?instType=SWAP')
         .then(function(r) { return r.ok ? r.json() : null; })
         .catch(function() { return null; });
 
-      Promise.all([pOkx, pBybit]).then(function(resArr) {
+      Promise.all([pOkx, pOkxSwap]).then(function(resArr) {
         var okxPayload = resArr[0];
-        var bybitPayload = resArr[1];
+        var swapPayload = resArr[1];
         var okxMap = {};
-        var bybitMap = {};
+        var swapMap = {};
 
         if (okxPayload && okxPayload.data) {
           okxPayload.data.forEach(function(d) { okxMap[d.instId] = d; });
         }
-        if (bybitPayload && bybitPayload.result && bybitPayload.result.list) {
-          bybitPayload.result.list.forEach(function(d) { bybitMap[d.symbol] = d; });
+        if (swapPayload && swapPayload.data) {
+          swapPayload.data.forEach(function(d) { swapMap[d.instId] = d; });
         }
 
         var anyUpdated = false;
         COINS.forEach(function(c) {
           var ok = okxMap[c + '-USDT'];
-          var by = bybitMap[c + 'USDT'];
-          if (!ok && !by) return;
+          var sw = swapMap[c + '-USDT-SWAP'];
+          if (!ok && !sw) return;
           if (!BOOK[c]) BOOK[c] = { coin: c };
-
-          var byPx = by ? parseFloat(by.lastPrice || 0) : (BOOK[c].bybit_price || 0);
-          if (byPx > 0) BOOK[c].bybit_price = byPx;
 
           if (ok) {
             var last = parseFloat(ok.last || 0);
@@ -3695,20 +3679,14 @@
             BOOK[c].volume_24h_usd = parseFloat(ok.volCcy24h || 0);
             BOOK[c].spread_bps = (last > 0 && ask >= bid) ? (((ask - bid) / last) * 10000.0) : 0.8;
             anyUpdated = true;
-          } else if (by) {
-            var bLast = parseFloat(by.lastPrice || 0);
-            var bPrev = parseFloat(by.prevPrice24h || bLast);
-            var bBid = parseFloat(by.bid1Price || bLast);
-            var bAsk = parseFloat(by.ask1Price || bLast);
-            BOOK[c].price = bLast;
-            BOOK[c].bid = bBid;
-            BOOK[c].ask = bAsk;
-            BOOK[c].high_24h = parseFloat(by.highPrice24h || bLast);
-            BOOK[c].low_24h = parseFloat(by.lowPrice24h || bLast);
-            BOOK[c].change_24h_usd = bLast - bPrev;
-            BOOK[c].change_24h_pct = bPrev > 0 ? ((bLast / bPrev) - 1.0) * 100.0 : 0;
-            BOOK[c].volume_24h_usd = parseFloat(by.turnover24h || 0);
-            BOOK[c].spread_bps = (bLast > 0 && bAsk >= bBid) ? (((bAsk - bBid) / bLast) * 10000.0) : 0.8;
+          }
+
+          if (sw && parseFloat(sw.last || 0) > 0) {
+            var perpLast = parseFloat(sw.last);
+            BOOK[c].perp_price = perpLast;
+            if (BOOK[c].price > 0) {
+              BOOK[c].basis_bps = ((perpLast - BOOK[c].price) / BOOK[c].price) * 10000.0;
+            }
             anyUpdated = true;
           }
 
@@ -3719,7 +3697,7 @@
 
         if (anyUpdated) {
           tickCounter++;
-          flushRealtimeReactiveViews(wsConnected ? 'WebSocket WSS OKX v5 + Conciliación Bybit v5' : 'Libros REST OKX API v5 & Bybit API v5');
+          flushRealtimeReactiveViews(wsConnected ? 'WebSocket WSS OKX v5 + SWAP Tickers' : 'Libros REST OKX API v5 (SPOT + SWAP)');
         }
       });
     }
@@ -4003,13 +3981,13 @@
               '<span class="tier-sup-badge">Especificación Rev. ' + esc(revNum) + '</span>' +
             '</div>' +
             '<h4 class="tier-sup-title">Modelado de Flujo de Órdenes y Triple-Barrera Causal</h4>' +
-            '<div class="tier-sup-formula">Y<sub>i,t</sub> &isin; {&minus;1, 0, +1} &nbsp;|&nbsp; TP +1.80&middot;ATR vs SL &minus;1.40&middot;ATR (h=4)</div>' +
+            '<div class="tier-sup-formula">Y<sub>i,t</sub> &isin; {&minus;1, 0, +1} &nbsp;|&nbsp; TP +2.40&middot;ATR vs SL &minus;1.45&middot;ATR (h=6)</div>' +
             '<div class="tier-sup-kpi-row">' +
               '<div><span class="tk-lbl">Vectores Predictivos</span><span class="tk-val">' + esc(String(t1.features_count || 15)) + ' Variables</span></div>' +
-              '<div><span class="tk-lbl">Índice Brier OOS / Purga</span><span class="tk-val">' + brierVal.toFixed(3) + ' &middot; ' + esc(String(t1.purged_gap || 32)) + ' obs.</span></div>' +
+              '<div><span class="tk-lbl">Índice Brier OOS / Purga</span><span class="tk-val">' + brierVal.toFixed(3) + ' &middot; ' + esc(String(t1.purged_gap || 48)) + ' obs.</span></div>' +
             '</div>' +
             '<div class="tier-spec-rows">' +
-              '<div class="tier-spec-item"><span class="ts-lbl">Barrera de Decisión: </span><span class="ts-val">' + esc(t1.labeling || 'Triple-Barrera Neta de Costos (TP 1.80x ATR · SL 1.40x ATR · Banda Neutral, h=4)') + '</span></div>' +
+              '<div class="tier-spec-item"><span class="ts-lbl">Barrera de Decisión: </span><span class="ts-val">' + esc(t1.labeling || 'Triple-Barrera Neta de Costos (TP 2.40x ATR · SL 1.45x ATR · Calibración Platt OOS, h=6)') + '</span></div>' +
               '<div class="tier-spec-item"><span class="ts-lbl">Microestructura y Flujo: </span><span class="ts-val">' + esc(flowVars) + '</span></div>' +
               '<div class="tier-spec-item"><span class="ts-lbl">Validación Cronológica OOS: </span><span class="ts-val">E[R] ' + Number(t1.oos_expectancy_pct || 0).toFixed(3) + '% &middot; ' + esc(govTxt) + ' (' + esc(String(t1.train_samples || 0)) + ' obs.)</span></div>' +
             '</div>' +

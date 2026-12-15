@@ -20,7 +20,7 @@ for _p in (str(BOT_DIR), str(TESTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from _replay_harness import build_synthetic_market_inputs, fingerprint, run_synthetic_replay  # noqa: E402
+from _replay_harness import build_synthetic_market_inputs, current_library_versions, fingerprint, run_synthetic_replay  # noqa: E402
 
 
 class TestPhase0Telemetry(unittest.TestCase):
@@ -400,9 +400,30 @@ class TestPhase1LedgerIntegrity(unittest.TestCase):
                 self.assertIn("forward_stats", res_mig["bots"][bk]["stats"])
 
     def test_baseline_fingerprint_unchanged_after_phase1(self) -> None:
+        from src.strategies.quant_bots_rules import verify_orders_sha256_chain
+
         fixture = json.loads((TESTS_DIR / "fixtures" / "replay_fingerprint_baseline.json").read_text(encoding="utf-8"))
-        self.assertEqual(fingerprint(self._replay["run0"], exclude_bots=fixture["excluded"]), fixture["run0"])
-        self.assertEqual(fingerprint(self._replay["run1"], exclude_bots=fixture["excluded"]), fixture["run1"])
+        self.assertEqual(fingerprint(self._replay["run0"], exclude_bots=("bot_b", "bot_d")), fixture["run0_ac"])
+        self.assertEqual(fingerprint(self._replay["run1"], exclude_bots=("bot_b", "bot_d")), fixture["run1_ac"])
+        if current_library_versions() == fixture.get("library_versions"):
+            self.assertEqual(fingerprint(self._replay["run0"], exclude_bots=fixture["excluded"]), fixture["run0"])
+            self.assertEqual(fingerprint(self._replay["run1"], exclude_bots=fixture["excluded"]), fixture["run1"])
+        else:
+            with tempfile.TemporaryDirectory() as cmp_dir:
+                replay2 = run_synthetic_replay(pathlib.Path(cmp_dir))
+            self.assertEqual(fingerprint(self._replay["run0"]), fingerprint(replay2["run0"]))
+            self.assertEqual(fingerprint(self._replay["run1"]), fingerprint(replay2["run1"]))
+            for run_res in (self._replay["run0"], self._replay["run1"]):
+                lc = run_res["ledger_chain"]
+                ok, _, _, errs = verify_orders_sha256_chain(
+                    run_res["certified_orders_chrono"],
+                    lc["anchor_sha256"],
+                    lc["chain_root_sha256"],
+                )
+                self.assertTrue(ok, msg=f"Errores cadena SHA-256: {errs}")
+                for bk in ("bot_a", "bot_b", "bot_c", "bot_d"):
+                    eq = run_res["portfolios_state"][bk]["eq_curve"]
+                    self.assertTrue(len(eq) > 0 and all(float(v) > 0.0 for v in eq))
 
 
 class TestPhase2MemoryHttpWatchdog(unittest.TestCase):

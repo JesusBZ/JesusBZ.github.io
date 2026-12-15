@@ -225,7 +225,7 @@ def calc_metrics(equity: np.ndarray, period_rets: np.ndarray, periods_per_year: 
     ann_vol = float(np.std(period_rets, ddof=1) * np.sqrt(periods_per_year)) if n > 2 else 0.0
     rf_p = 0.04 / periods_per_year
     std_r = float(np.std(period_rets, ddof=1)) if n > 1 else 0.0
-    if n < 2 or std_r < 1e-9:
+    if n < 2 or std_r < 1e-6 or ann_vol < 1e-4:
         sharpe = 0.0
         sortino = 0.0
     else:
@@ -234,7 +234,7 @@ def calc_metrics(equity: np.ndarray, period_rets: np.ndarray, periods_per_year: 
         sharpe = float(mean_ex / (std_r + 1e-9) * np.sqrt(periods_per_year))
         downside_diff = np.minimum(0.0, excess_rets)
         tdd = float(np.sqrt(np.mean(downside_diff ** 2)))
-        if tdd > 1e-9:
+        if tdd > 1e-7:
             sortino = float((mean_ex / tdd) * np.sqrt(periods_per_year))
         else:
             sortino = sharpe
@@ -309,6 +309,8 @@ class BotAConfig:
     rank_candidates: bool = False
     # Flag S3: usa eff_atr y min_leg_usd escalado en protecciones en tiempo real.
     rt_use_eff_atr: bool = False
+    # Flag Wave-1+: deshabilita el cierre prematuro EMA9/21 para preservar asimetría TP/trailing.
+    asymmetric_exit_tuning: bool = False
 
 
 @dataclass(frozen=True)
@@ -343,6 +345,10 @@ class BotCConfig:
     slippage_extra_bps: float = 1.0
     # Flag S5: intenta usar histórico real de OI en el replay cuando esté disponible en el cliente.
     replay_oi_filter: bool = False
+    # Flag Wave-1+: separa criterios de entrada vs mantenimiento (histéresis) para evitar whipsaw 4H.
+    exit_hysteresis: bool = False
+    # Flag Opción A: usa velas nativas USDT-SWAP 4H para alinear indicadores de BOT C con el contrato operado.
+    use_swap_candles: bool = False
 
     def __post_init__(self) -> None:
         if self.slippage_mode not in ("none", "spread_half_plus"):
@@ -361,18 +367,20 @@ class BotDConfig:
     # Flag S4: 'none' | 'spread_half_plus'
     slippage_mode: str = "none"
     slippage_extra_bps: float = 1.0
-    # Parámetros S6: ventana de entrenamiento y descarga 4H; >1000 rechazado porque oracle no pagina.
+    # Parámetros S6 / Opción A: ventana de entrenamiento y descarga paginada 4H (<= 3,000 velas).
     train_max_rows: int = 3600
     fetch_bars_4h: int = 960
     # Flag S6: calibración Platt OOS sobre probabilidades del ensemble 3-clases.
     calibrate_probs: bool = False
+    # Flag Opción A: compuerta defensiva por Brier Skill Score OOS (veta < -0.05; escala 0.65x en [-0.05, 0)).
+    brier_skill_gate: bool = False
 
     def __post_init__(self) -> None:
         if self.slippage_mode not in ("none", "spread_half_plus"):
             raise ValueError(f"slippage_mode inválido: {self.slippage_mode!r}")
-        if int(self.fetch_bars_4h) < 1 or int(self.fetch_bars_4h) > 1000:
+        if int(self.fetch_bars_4h) < 1 or int(self.fetch_bars_4h) > 3000:
             raise ValueError(
-                f"fetch_bars_4h={self.fetch_bars_4h} excede el máximo de 1000 velas sin paginación en MultiExchangeCryptoOracle."
+                f"fetch_bars_4h={self.fetch_bars_4h} excede el máximo de 3000 velas paginadas en MultiExchangeCryptoOracle."
             )
 
 
@@ -821,7 +829,11 @@ def step_bot_a_microtrading(
         qty = state["units"][c]
         if qty > 0.0:
             # 1) Evaluar salidas contra bandas pre-barra (estrictamente causal: nunca actualiza SL y detiene en la misma barra)
-            ema_cross_exit = (e9 < e21 * 0.9980) and (mh < 0.0) and (px_prev > state["entry"][c] * 1.006)
+            ema_cross_exit = (
+                False
+                if cfg.asymmetric_exit_tuning
+                else ((e9 < e21 * 0.9980) and (mh < 0.0) and (px_prev > state["entry"][c] * 1.006))
+            )
             if b_lo <= state["sl"][c]:
                 sl_lvl = float(state["sl"][c])
                 raw_sl_fill = min(sl_lvl, float(bar_open_cur[c])) if (bar_open_cur is not None and c in bar_open_cur) else sl_lvl
@@ -1152,6 +1164,7 @@ def step_bot_c_futures(
     risk_per_leg: float = 0.0090,
     btc_corr_v: Optional[np.ndarray] = None,
     sl_atr_mult: float = 2.85,
+    exit_hysteresis: bool = False,
 ) -> np.ndarray:
     """Calcula pesos direccionales (Largos > 0 y Cortos < 0) de BOT C dimensionados sobre stop real 2.85x ATR, carry 8h efectivo (550x), OI y tope <= 1.05x."""
     n_assets = len(px_v)
@@ -1172,27 +1185,68 @@ def step_bot_c_futures(
     for j in range(n_assets):
         atr_pct = max(0.012, atr_v[j] / max(px_v[j], 1e-6))
         oi_overheat = oi_arr is not None and oi_arr[j] > 6.50
-        if allow_long_reg and (px_v[j] > e21_v[j] > e55_v[j]) and (r24_v[j] > 1.2) and (pdi_v[j] > mdi_v[j]) and (pb_v[j] > 0.52) and (adx_v[j] >= min_adx_long):
+        has_long = prev_arr is not None and prev_arr[j] > 0.04
+        has_short = prev_arr is not None and prev_arr[j] < -0.04
+        entry_long_ok = (
+            allow_long_reg
+            and (px_v[j] > e21_v[j] > e55_v[j])
+            and (r24_v[j] > 1.2)
+            and (pdi_v[j] > mdi_v[j])
+            and (pb_v[j] > 0.52)
+            and (adx_v[j] >= min_adx_long)
+        )
+        hold_long_ok = bool(
+            exit_hysteresis
+            and has_long
+            and allow_long_reg
+            and (px_v[j] > e55_v[j] * 0.992)
+            and (e21_v[j] >= e55_v[j] * 0.992)
+            and (r24_v[j] > -0.60)
+            and (pb_v[j] > 0.36)
+            and (pdi_v[j] >= mdi_v[j] * 0.88)
+        )
+        entry_short_ok = (
+            allow_short_reg
+            and (px_v[j] < e21_v[j] < e55_v[j])
+            and (r24_v[j] < -1.2)
+            and (mdi_v[j] > pdi_v[j])
+            and (pb_v[j] < 0.48)
+            and (adx_v[j] > 20.5)
+        )
+        hold_short_ok = bool(
+            exit_hysteresis
+            and has_short
+            and allow_short_reg
+            and (px_v[j] < e55_v[j] * 1.008)
+            and (e21_v[j] <= e55_v[j] * 1.008)
+            and (r24_v[j] < 0.60)
+            and (pb_v[j] < 0.64)
+            and (mdi_v[j] >= pdi_v[j] * 0.88)
+        )
+
+        if entry_long_ok or (hold_long_ok and not entry_short_ok):
             score = (r24_v[j] + 4.0 * mh_v[j]) / (atr_pct * 100.0)
             if fund_arr is not None:
                 score += float(np.clip(-fund_arr[j] * 550.0, -0.35, 0.35))
             if obv_arr is not None:
                 score += float(np.clip(obv_arr[j] * 0.12, -0.08, 0.08))
-            has_long = prev_arr is not None and prev_arr[j] > 0.04
             if has_long:
-                score += 0.45
+                score += 0.55 if exit_hysteresis else 0.45
+                if hold_long_ok:
+                    score = max(min_score_thr + 0.05, score)
             if oi_overheat and not has_long:
                 score = 0.0
             dir_scores[j] = score
-        elif allow_short_reg and (px_v[j] < e21_v[j] < e55_v[j]) and (r24_v[j] < -1.2) and (mdi_v[j] > pdi_v[j]) and (pb_v[j] < 0.48) and (adx_v[j] > 20.5):
+        elif entry_short_ok or (hold_short_ok and not entry_long_ok):
             score = (r24_v[j] + 4.0 * mh_v[j]) / (atr_pct * 100.0)
             if fund_arr is not None:
                 score -= float(np.clip(fund_arr[j] * 550.0, -0.35, 0.35))
             if obv_arr is not None:
                 score += float(np.clip(obv_arr[j] * 0.12, -0.08, 0.08))
-            has_short = prev_arr is not None and prev_arr[j] < -0.04
             if has_short:
-                score -= 0.45
+                score -= 0.55 if exit_hysteresis else 0.45
+                if hold_short_ok:
+                    score = min(-(min_score_thr + 0.05), score)
             if oi_overheat and not has_short:
                 score = 0.0
             dir_scores[j] = score

@@ -64,7 +64,11 @@ def _px_dec(val: float) -> float:
         return round(v, 2)
     if v >= 1.0:
         return round(v, 4)
-    return round(v, 5)
+    if v >= 0.01:
+        return round(v, 5)
+    if v >= 0.0001:
+        return round(v, 6)
+    return round(v, 8)
 
 
 class MultiExchangeCryptoOracle:
@@ -73,12 +77,15 @@ class MultiExchangeCryptoOracle:
         okx_base: str = "https://www.okx.com",
         bybit_base: str = "https://api.bybit.com",
         kucoin_base: str = "https://api.kucoin.com",
+        kraken_base: str = "https://api.kraken.com",
         timeout_sec: int = 12,
     ):
         self.okx_base = okx_base.rstrip("/")
         self.bybit_base = bybit_base.rstrip("/")
         self.kucoin_base = kucoin_base.rstrip("/")
+        self.kraken_base = kraken_base.rstrip("/")
         self.timeout_sec = timeout_sec
+        self.supports_swap_intraday = True
         self._ssl_ctx = _build_hardened_ssl_context()
         self._okx_hist_lock = threading.Lock()
         self._last_okx_hist_ts = 0.0
@@ -150,6 +157,30 @@ class MultiExchangeCryptoOracle:
             h_px = max(float(r[3]), o_px, c_px)
             l_px = min(float(r[4]), o_px, c_px)
             out.append((int(r[0]) * 1000, o_px, h_px, l_px, c_px, float(r[5])))
+        return out
+
+    def _fetch_kucoin_futures_candles(
+        self, coin: str, granularity_min: int, start_ms: int, end_ms: int
+    ) -> List[Tuple[int, float, float, float, float, float]]:
+        sym = "XBTUSDTM" if coin == "BTC" else f"{coin}USDTM"
+        params = urllib.parse.urlencode({
+            "symbol": sym,
+            "granularity": int(granularity_min),
+            "from": int(start_ms),
+            "to": int(end_ms),
+        })
+        payload = self._get_json(f"https://api-futures.kucoin.com/api/v1/kline/query?{params}")
+        data = payload.get("data") or []
+        out: List[Tuple[int, float, float, float, float, float]] = []
+        for r in data:
+            # KuCoin Futures kline: [time_ms, open, high, low, close, vol_lots, turnover_usd]
+            o_px = float(r[1])
+            c_px = float(r[4])
+            h_px = max(float(r[2]), o_px, c_px)
+            l_px = min(float(r[3]), o_px, c_px)
+            turnover = float(r[6]) if len(r) > 6 and float(r[6]) > 0.0 else 0.0
+            vol_base = (turnover / c_px) if (turnover > 0.0 and c_px > 0.0) else float(r[5])
+            out.append((int(r[0]), o_px, h_px, l_px, c_px, vol_base))
         return out
 
     def _fetch_single_coin_5y(self, coin: str, target: int) -> Tuple[str, pd.DataFrame]:
@@ -253,9 +284,13 @@ class MultiExchangeCryptoOracle:
                 ohlcv_map[c] = df
         return {c: ohlcv_map[c] for c in coins}
 
-    def _fetch_single_coin_intraday(self, coin: str, bar: str, lim: int) -> Tuple[str, pd.DataFrame]:
+    def _fetch_single_coin_intraday(
+        self, coin: str, bar: str = "1H", lim: int = 300, market: str = "spot"
+    ) -> Tuple[str, pd.DataFrame]:
         bybit_bar_map = {"5m": "5", "15m": "15", "1H": "60", "4H": "240"}
         kucoin_bar_map = {"5m": ("5min", 300), "15m": ("15min", 900), "1H": ("1hour", 3600), "4H": ("4hour", 14400)}
+        kc_fut_gran_map = {"5m": 5, "15m": 15, "1H": 60, "4H": 240}
+        market_norm = "swap" if str(market or "spot").strip().lower() == "swap" else "spot"
         rows_by_dt: Dict[pd.Timestamp, Tuple[float, float, float, float, float]] = {}
         source_used = "desconocido"
 
@@ -265,28 +300,30 @@ class MultiExchangeCryptoOracle:
                 if overwrite or dt_k not in rows_by_dt:
                     rows_by_dt[dt_k] = (o_v, h_v, l_v, c_v, v_v)
 
-        # 1) Fuente primaria determinista: KuCoin API v1 (idéntica en local, GitHub Actions y Render)
-        if bar in kucoin_bar_map:
-            try:
-                kc_t, sec_step = kucoin_bar_map[bar]
-                now_s = int(time.time())
-                kc_rows = self._fetch_kucoin_candles(coin, kc_t, now_s - (lim + 24) * sec_step, now_s)
-                if kc_rows:
-                    _put_rows(kc_rows, overwrite=True)
-                    source_used = "KuCoin"
-            except Exception as exc_kc:
-                logger.warning("Fallo KuCoin intradía (%s %s): %s", coin, bar, exc_kc)
+        def _parse_okx_rows(raw_rows: List[Any], is_swap: bool) -> List[Tuple[int, float, float, float, float, float]]:
+            parsed: List[Tuple[int, float, float, float, float, float]] = []
+            for r in raw_rows:
+                # En OKX v5: columna r[8] == "1" indica vela cerrada confirmada ("0" = en formación).
+                if len(r) > 8 and str(r[8]) != "1":
+                    continue
+                vol_idx = 6 if (is_swap and len(r) > 6) else 5
+                parsed.append((int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[vol_idx])))
+            return parsed
 
-        # 2) Respaldo paginado OKX únicamente si KuCoin falló o entregó menos del mínimo útil
-        if len(rows_by_dt) < max(120, lim // 2):
+        sec_step = kucoin_bar_map.get(bar, (bar, 3600))[1]
+        now_s = int(time.time())
+
+        if market_norm == "swap":
+            # 1) Fuente primaria SWAP: OKX v5 USDT-SWAP paginado con filtro de velas confirmadas
             try:
                 was_empty = len(rows_by_dt) == 0
-                after_ms = int(min(rows_by_dt.keys()).timestamp() * 1000) if rows_by_dt else None
+                after_ms = None
                 loops = 0
-                max_loops = max(1, (lim + 299) // 300)
+                max_loops = max(2, (lim + 99) // 100 + 2)
                 while len(rows_by_dt) < lim and loops < max_loops:
                     loops += 1
-                    params = {"instId": f"{coin}-USDT", "bar": bar, "limit": 300}
+                    req_lim = 300 if after_ms is None else 100
+                    params: Dict[str, Any] = {"instId": f"{coin}-USDT-SWAP", "bar": bar, "limit": req_lim}
                     endpoint = "/api/v5/market/candles" if after_ms is None else "/api/v5/market/history-candles"
                     if after_ms is not None:
                         params["after"] = after_ms
@@ -294,34 +331,142 @@ class MultiExchangeCryptoOracle:
                     data = self._get_json(f"{self.okx_base}{endpoint}?{q}").get("data", [])
                     if not data:
                         break
-                    _put_rows([(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in data], overwrite=False)
+                    okx_parsed = _parse_okx_rows(data, is_swap=True)
+                    if okx_parsed:
+                        _put_rows(okx_parsed, overwrite=False)
+                    prev_after = after_ms
                     after_ms = int(data[-1][0])
+                    if prev_after is not None and after_ms >= prev_after:
+                        break
                 if rows_by_dt and was_empty:
-                    source_used = "OKX"
-                elif rows_by_dt and source_used == "KuCoin":
-                    source_used = "KuCoin+OKX"
-            except Exception:
-                pass
+                    source_used = "OKX-SWAP"
+            except Exception as exc_okx_sw:
+                logger.warning("Fallo OKX SWAP intradía (%s %s): %s", coin, bar, exc_okx_sw)
 
-        # 3) Respaldo terciario Bybit v5 únicamente si KuCoin+OKX siguen incompletos y Bybit está accesible
-        if len(rows_by_dt) < max(120, lim // 2) and not self._bybit_blocked:
-            try:
-                was_empty = len(rows_by_dt) == 0
-                b_int = bybit_bar_map.get(bar, "60")
-                q = urllib.parse.urlencode({"category": "spot", "symbol": f"{coin}USDT", "interval": b_int, "limit": lim})
-                lst = self._get_json(f"{self.bybit_base}/v5/market/kline?{q}").get("result", {}).get("list", [])
-                if lst:
-                    _put_rows([(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in lst], overwrite=was_empty)
-                    source_used = "Bybit" if was_empty else f"{source_used}+Bybit"
-            except Exception:
-                pass
+            # 2) Respaldo SWAP: KuCoin Futures kline paginado
+            if len(rows_by_dt) < max(120, (lim * 9) // 10) and bar in kc_fut_gran_map:
+                try:
+                    was_empty = len(rows_by_dt) == 0
+                    gran_m = kc_fut_gran_map[bar]
+                    chunk_span_ms = 190 * sec_step * 1000
+                    cursor_end_ms = (
+                        int(min(rows_by_dt.keys()).timestamp() * 1000) - 1
+                        if rows_by_dt
+                        else now_s * 1000
+                    )
+                    chunks = 0
+                    max_chunks = max(1, (lim + 189) // 190 + 1)
+                    while len(rows_by_dt) < lim + 12 and chunks < max_chunks:
+                        chunks += 1
+                        c_start_ms = cursor_end_ms - chunk_span_ms
+                        kcf_rows = self._fetch_kucoin_futures_candles(coin, gran_m, c_start_ms, cursor_end_ms)
+                        prev_n = len(rows_by_dt)
+                        if kcf_rows:
+                            _put_rows(kcf_rows, overwrite=was_empty)
+                        cursor_end_ms = c_start_ms
+                        if not kcf_rows or len(rows_by_dt) == prev_n:
+                            break
+                    if rows_by_dt:
+                        source_used = "KuCoin-Futures" if was_empty else (source_used if "KuCoin" in source_used else f"{source_used}+KuCoin-Futures")
+                except Exception as exc_kcf:
+                    logger.warning("Fallo KuCoin Futures intradía (%s %s): %s", coin, bar, exc_kcf)
+
+            # 3) Respaldo terciario SWAP: Bybit v5 linear
+            if len(rows_by_dt) < max(120, lim // 2) and not self._bybit_blocked:
+                try:
+                    was_empty = len(rows_by_dt) == 0
+                    b_int = bybit_bar_map.get(bar, "60")
+                    q = urllib.parse.urlencode({"category": "linear", "symbol": f"{coin}USDT", "interval": b_int, "limit": min(1000, lim)})
+                    lst = self._get_json(f"{self.bybit_base}/v5/market/kline?{q}").get("result", {}).get("list", [])
+                    if lst:
+                        _put_rows([(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in lst], overwrite=was_empty)
+                        source_used = "Bybit-SWAP" if was_empty else f"{source_used}+Bybit-SWAP"
+                except Exception:
+                    pass
+        else:
+            # 1) Fuente primaria SPOT: KuCoin API v1 paginada por bloques de <= 1,400 velas
+            if bar in kucoin_bar_map:
+                try:
+                    kc_t, _ = kucoin_bar_map[bar]
+                    chunk_span_s = 1400 * sec_step
+                    cursor_end_s = now_s
+                    chunks = 0
+                    max_chunks = max(1, (lim + 1399) // 1400 + 1)
+                    while len(rows_by_dt) < lim + 24 and chunks < max_chunks:
+                        chunks += 1
+                        c_start_s = cursor_end_s - chunk_span_s
+                        kc_rows = self._fetch_kucoin_candles(coin, kc_t, c_start_s, cursor_end_s)
+                        if not kc_rows:
+                            break
+                        prev_n = len(rows_by_dt)
+                        _put_rows(kc_rows, overwrite=False)
+                        if len(rows_by_dt) == prev_n:
+                            break
+                        cursor_end_s = c_start_s
+                    if rows_by_dt:
+                        source_used = "KuCoin"
+                except Exception as exc_kc:
+                    logger.warning("Fallo KuCoin intradía (%s %s): %s", coin, bar, exc_kc)
+
+            # 2) Respaldo paginado OKX únicamente si KuCoin falló o entregó menos del mínimo requerido
+            if len(rows_by_dt) < max(120, (lim * 9) // 10):
+                try:
+                    was_empty = len(rows_by_dt) == 0
+                    after_ms = int(min(rows_by_dt.keys()).timestamp() * 1000) if rows_by_dt else None
+                    loops = 0
+                    max_loops = max(2, (lim + 99) // 100 + 2)
+                    while len(rows_by_dt) < lim + 12 and loops < max_loops:
+                        loops += 1
+                        req_lim = 300 if after_ms is None else 100
+                        params = {"instId": f"{coin}-USDT", "bar": bar, "limit": req_lim}
+                        endpoint = "/api/v5/market/candles" if after_ms is None else "/api/v5/market/history-candles"
+                        if after_ms is not None:
+                            params["after"] = after_ms
+                        q = urllib.parse.urlencode(params)
+                        data = self._get_json(f"{self.okx_base}{endpoint}?{q}").get("data", [])
+                        if not data:
+                            break
+                        okx_parsed = _parse_okx_rows(data, is_swap=False)
+                        if okx_parsed:
+                            _put_rows(okx_parsed, overwrite=False)
+                        prev_after = after_ms
+                        after_ms = int(data[-1][0])
+                        if prev_after is not None and after_ms >= prev_after:
+                            break
+                    if rows_by_dt and was_empty:
+                        source_used = "OKX"
+                    elif rows_by_dt and source_used == "KuCoin":
+                        source_used = "KuCoin+OKX"
+                except Exception:
+                    pass
+
+            # 3) Respaldo terciario Bybit v5 únicamente si KuCoin+OKX siguen incompletos y Bybit está accesible
+            if len(rows_by_dt) < max(120, lim // 2) and not self._bybit_blocked:
+                try:
+                    was_empty = len(rows_by_dt) == 0
+                    b_int = bybit_bar_map.get(bar, "60")
+                    end_ms = int(min(rows_by_dt.keys()).timestamp() * 1000) - 1 if rows_by_dt else None
+                    loops = 0
+                    while len(rows_by_dt) < lim and loops < max(1, (lim + 999) // 1000):
+                        loops += 1
+                        b_params: Dict[str, Any] = {"category": "spot", "symbol": f"{coin}USDT", "interval": b_int, "limit": min(1000, lim)}
+                        if end_ms is not None:
+                            b_params["end"] = end_ms
+                        q = urllib.parse.urlencode(b_params)
+                        lst = self._get_json(f"{self.bybit_base}/v5/market/kline?{q}").get("result", {}).get("list", [])
+                        if not lst:
+                            break
+                        _put_rows([(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in lst], overwrite=was_empty)
+                        end_ms = int(lst[-1][0]) - 1
+                    if rows_by_dt:
+                        source_used = "Bybit" if was_empty else (source_used if "Bybit" in source_used else f"{source_used}+Bybit")
+                except Exception:
+                    pass
 
         if not rows_by_dt:
-            raise RuntimeError(f"Sin datos intradía ({bar}) para {coin}")
+            raise RuntimeError(f"Sin datos intradía ({bar}, {market_norm}) para {coin}")
 
         # Guardia de barra en formación: asegurar siempre una fila final alineada al intervalo actual UTC
-        sec_step = kucoin_bar_map.get(bar, (bar, 3600))[1]
-        now_s = int(time.time())
         floor_now = pd.Timestamp((now_s // sec_step) * sec_step, unit="s", tz="UTC").tz_localize(None)
         last_dt = max(rows_by_dt.keys())
         if last_dt < floor_now:
@@ -335,31 +480,37 @@ class MultiExchangeCryptoOracle:
             columns=["open", "high", "low", "close", "volume"],
         )
         df.attrs["source"] = source_used
+        df.attrs["market"] = market_norm
         return coin, df
 
-    def fetch_intraday_ohlcv(self, coins: List[str], bar: str = "1H", limit: int = 300) -> Dict[str, pd.DataFrame]:
+    def fetch_intraday_ohlcv(
+        self, coins: List[str], bar: str = "1H", limit: int = 300, market: str = "spot"
+    ) -> Dict[str, pd.DataFrame]:
         """
-        Descarga concurrentemente velas intradía reales (hasta 1,000 velas por par) con fuente
-        primaria determinista KuCoin API v1 y conmutación automática a OKX/Bybit ante fallas.
+        Descarga concurrentemente velas intradía reales (hasta 3,000 velas paginadas por par).
+        Soporta market='spot' (KuCoin/OKX/Bybit) y market='swap' (OKX USDT-SWAP / KuCoin Futures / Bybit linear).
         """
-        lim = max(60, min(1000, int(limit)))
+        lim = max(60, min(3000, int(limit)))
+        market_norm = "swap" if str(market or "spot").strip().lower() == "swap" else "spot"
+        meta_key = bar if market_norm == "spot" else f"{bar}_{market_norm}"
         out: Dict[str, pd.DataFrame] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(coins)))) as pool:
-            futs = [pool.submit(self._fetch_single_coin_intraday, coin, bar, lim) for coin in coins]
+            futs = [pool.submit(self._fetch_single_coin_intraday, coin, bar, lim, market_norm) for coin in coins]
             for fut in futs:
                 c, df = fut.result()
                 out[c] = df
         ordered = {c: out[c] for c in coins}
         sources = sorted({str(df.attrs.get("source", "?")) for df in ordered.values()})
         if len(sources) > 1:
-            logger.warning("Fuentes mixtas detectadas en velas %s: %s", bar, sources)
+            logger.warning("Fuentes mixtas detectadas en velas %s (%s): %s", bar, market_norm, sources)
         last_bars = [
             (df.index[-2] if len(df) >= 2 else df.index[-1]).strftime("%Y-%m-%dT%H:%M:%SZ")
             for df in ordered.values()
             if len(df) > 0
         ]
-        self.last_intraday_meta[bar] = {
+        self.last_intraday_meta[meta_key] = {
             "sources": sources,
+            "market": market_norm,
             "last_bar_utc": max(last_bars) if last_bars else "",
             "bars_min": min((len(df) for df in ordered.values()), default=0),
         }
@@ -515,7 +666,10 @@ class MultiExchangeCryptoOracle:
                         sym = d.get("symbol", "")
                         if sym.endswith("USDT"):
                             c = sym[:-4]
-                            swap_map[f"{c}-USDT-SWAP"] = {"last": d.get("lastPrice", 0)}
+                            swap_map[f"{c}-USDT-SWAP"] = {
+                                "last": d.get("lastPrice", 0),
+                                "turnover24h": _safe_finite_float(d.get("turnover24h"), 0.0),
+                            }
                             funding_map[c] = _safe_finite_float(d.get("fundingRate"), 0.0001)
                             oi_val = _safe_finite_float(d.get("openInterestValue"), 0.0)
                             if oi_val > 0:
@@ -567,7 +721,10 @@ class MultiExchangeCryptoOracle:
                                 continue
                             f_px = _safe_finite_float(fc.get("lastTradePrice") or fc.get("markPrice"), 0.0)
                             if f_px > 0.0:
-                                swap_map[f"{c_alias}-USDT-SWAP"] = {"last": f_px}
+                                swap_map[f"{c_alias}-USDT-SWAP"] = {
+                                    "last": f_px,
+                                    "turnover24h": _safe_finite_float(fc.get("turnoverOf24h"), 0.0),
+                                }
                             if c_alias not in funding_map:
                                 funding_map[c_alias] = _safe_finite_float(fc.get("fundingFeeRate"), 0.0001)
                             oi_lots = _safe_finite_float(fc.get("openInterest"), 0.0)
@@ -577,9 +734,60 @@ class MultiExchangeCryptoOracle:
                     except Exception:
                         pass
 
+            # Respaldo cuaternario Kraken L1 (para precios spot faltantes o libro cruzado independiente)
+            need_kr_spot = any(_safe_finite_float(spot_map.get(f"{c}-USDT", {}).get("last"), 0.0) <= 0.0 for c in coins)
+            need_kr_ref = any(_safe_finite_float(bybit_ref_map.get(c), 0.0) <= 0.0 for c in coins)
+            if need_kr_spot or need_kr_ref:
+                try:
+                    kr_pair_map = {
+                        "BTC": "XBTUSDT",
+                        "ETH": "ETHUSDT",
+                        "SOL": "SOLUSDT",
+                        "XRP": "XRPUSDT",
+                        "ADA": "ADAUSDT",
+                        "AVAX": "AVAXUSDT",
+                        "LINK": "LINKUSDT",
+                    }
+                    req_pairs = [kr_pair_map[c] for c in coins if c in kr_pair_map]
+                    if req_pairs:
+                        kr_res = self._get_json(f"{self.kraken_base}/0/public/Ticker?pair={','.join(req_pairs)}").get("result", {})
+                        inv_kr = {v: k for k, v in kr_pair_map.items()}
+                        inv_kr.update({f"X{k[:-4]}ZUSD": c for c, k in kr_pair_map.items()})
+                        for kr_sym, kd in kr_res.items():
+                            c_kr = inv_kr.get(kr_sym)
+                            if not c_kr:
+                                continue
+                            c_arr = kd.get("c") or [0]
+                            last_kr = _safe_finite_float(c_arr[0], 0.0)
+                            if last_kr <= 0.0:
+                                continue
+                            if _safe_finite_float(bybit_ref_map.get(c_kr), 0.0) <= 0.0:
+                                bybit_ref_map[c_kr] = last_kr
+                                secondary_source = "Kraken L1" if not secondary_source else (secondary_source if "Kraken" in secondary_source else f"{secondary_source}+Kraken L1")
+                            if _safe_finite_float(spot_map.get(f"{c_kr}-USDT", {}).get("last"), 0.0) <= 0.0:
+                                open_kr = _safe_finite_float(kd.get("o"), last_kr) or last_kr
+                                h_kr = _safe_finite_float((kd.get("h") or [last_kr, last_kr])[1], last_kr) or last_kr
+                                l_kr = _safe_finite_float((kd.get("l") or [last_kr, last_kr])[1], last_kr) or last_kr
+                                b_kr = _safe_finite_float((kd.get("b") or [last_kr])[0], last_kr) or last_kr
+                                a_kr = _safe_finite_float((kd.get("a") or [last_kr])[0], last_kr) or last_kr
+                                v_kr_base = _safe_finite_float((kd.get("v") or [0.0, 0.0])[1], 0.0)
+                                spot_map[f"{c_kr}-USDT"] = {
+                                    "last": last_kr,
+                                    "open24h": open_kr,
+                                    "high24h": h_kr,
+                                    "low24h": l_kr,
+                                    "bidPx": b_kr,
+                                    "askPx": a_kr,
+                                    "volCcy24h": v_kr_base * last_kr,
+                                }
+                                if not source_used:
+                                    source_used = "Kraken API"
+                except Exception as exc_kr:
+                    logger.warning("Aviso en respaldo Kraken L1: %s", exc_kr)
+
         missing_coins = [c for c in coins if _safe_finite_float(spot_map.get(f"{c}-USDT", {}).get("last"), 0.0) <= 0.0 and _safe_finite_float(bybit_ref_map.get(c), 0.0) <= 0.0]
         if missing_coins:
-            raise RuntimeError(f"Cotizaciones Spot no disponibles en OKX/Bybit/KuCoin para: {missing_coins}")
+            raise RuntimeError(f"Cotizaciones Spot no disponibles en OKX/Bybit/KuCoin/Kraken para: {missing_coins}")
         if not source_used:
             source_used = "KuCoin API v1"
 
@@ -607,7 +815,15 @@ class MultiExchangeCryptoOracle:
             oi_chg_pct = ((oi_usd / prev_oi) - 1.0) * 100.0 if prev_oi > 0 else 0.0
             if oi_usd > 0:
                 self._prev_oi_usd[c] = oi_usd
-            oi_vol_ratio = (oi_usd / max(vol_usd, 1.0)) if (oi_usd > 0 and vol_usd > 0) else 0.35
+            swap_vol_usd = 0.0
+            if "volCcy24h" in sw:
+                swap_vol_base = _safe_finite_float(sw.get("volCcy24h"), 0.0)
+                if swap_vol_base > 0.0 and perp_px > 0.0:
+                    swap_vol_usd = swap_vol_base * perp_px
+            elif "turnover24h" in sw:
+                swap_vol_usd = _safe_finite_float(sw.get("turnover24h"), 0.0)
+            oi_vol_denom = swap_vol_usd if swap_vol_usd > 0.0 else vol_usd
+            oi_vol_ratio = (oi_usd / max(oi_vol_denom, 1.0)) if (oi_usd > 0 and oi_vol_denom > 0) else 0.35
 
             result[c] = {
                 "coin": c,
@@ -625,6 +841,7 @@ class MultiExchangeCryptoOracle:
                 "change_24h_usd": round(chg_usd, 5 if abs(chg_usd) < 1 else (4 if abs(chg_usd) < 100 else 2)),
                 "change_24h_pct": round(chg_pct, 2),
                 "volume_24h_usd": round(vol_usd, 0),
+                "swap_volume_24h_usd": round(swap_vol_usd if swap_vol_usd > 0.0 else vol_usd, 0),
                 "perp_price": _px_dec(perp_px),
                 "basis_bps": round(basis_bps, 2),
                 "funding_rate_8h_pct": round(fr_8h * 100.0, 4),

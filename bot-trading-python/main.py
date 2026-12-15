@@ -192,6 +192,12 @@ PHASE3_WAVE1_FLAGS: Tuple[str, ...] = (
     "slippage_b",
     "slippage_c",
     "slippage_d",
+    "tune_bot_a",
+    "exit_hysteresis_c",
+    "swap_candles_c",
+    "option_a_4h",
+    "calibrate_probs",
+    "brier_skill_gate",
 )
 
 
@@ -238,6 +244,27 @@ def _build_bot_configs_from_flags(names: Iterable[str]) -> Dict[str, Any]:
             cfg_d = replace(cfg_d, slippage_mode="spread_half_plus")
         elif tok == "calibrate_probs":
             cfg_d = replace(cfg_d, calibrate_probs=True)
+        elif tok == "brier_skill_gate":
+            cfg_d = replace(cfg_d, brier_skill_gate=True)
+        elif tok == "option_a_4h":
+            cfg_d = replace(cfg_d, fetch_bars_4h=2400, train_max_rows=14400)
+        elif tok == "tune_bot_a":
+            gate = replace(gate, use_net_rr=True, net_rr_min=1.30)
+            cfg_a = replace(
+                cfg_a,
+                asymmetric_exit_tuning=True,
+                partial_tp_atr=2.50,
+                partial_tp_frac=0.25,
+                trail_activate_atr=1.75,
+                trail_dist_atr=1.60,
+                min_atr_pct=0.0048,
+                min_adx_1h_trend=22.0,
+                min_vol_rel_trend=1.18,
+            )
+        elif tok == "exit_hysteresis_c":
+            cfg_c = replace(cfg_c, exit_hysteresis=True)
+        elif tok == "swap_candles_c":
+            cfg_c = replace(cfg_c, use_swap_candles=True)
         elif tok == "portfolio_governor":
             gate = replace(gate, portfolio_governor_enabled=True, max_abs_beta=0.60)
         elif tok == "replay_oi_filter":
@@ -1260,6 +1287,7 @@ def _step_bot_c_closed_bar(
             obv_v=obv_v,
             regime_code=reg_code_c,
             btc_corr_v=btc_corr_vec,
+            exit_hysteresis=cfg_c.exit_hysteresis,
         )
         if dd_guard_c["halted"]:
             wc = np.zeros(len(coins))
@@ -1523,6 +1551,16 @@ def _step_bot_d_closed_bar(
     prob_flat_d = ens_out["prob_flat"]
     prob_bear_d = ens_out["prob_bear"]
     pred_ret_d = ens_out["pred_net_ret"]
+    bss_d = float(ensemble_bundle.get("oos_brier_skill_score", 0.0) or 0.0)
+    is_cal_d = bool(ensemble_bundle.get("calibrated", False))
+    brier_gate_veto = False
+    brier_scale_d = 1.0
+    if cfg_d.brier_skill_gate:
+        if bss_d < -0.05:
+            brier_gate_veto = True
+            brier_scale_d = 0.0
+        elif bss_d < 0.0:
+            brier_scale_d = 0.65
 
     cash_d = float(pf_d["cash_usd"])
     units_d = pf_d["units"]
@@ -1563,7 +1601,7 @@ def _step_bot_d_closed_bar(
         gate_d = evaluate_risk_gatekeeper(
             pf_d["eq_curve"], float(pf_d.get("day_anchor_eq", prev_eq_d)), invested_d / max(eq_est_d, 1.0), 0.74,
             spread_bps=sp_c_d, cross_exchange_bps=cx_c_d,
-            regime_info={"risk_multiplier": reg_mult_d, "sl_atr_buffer": sl_buf_d},
+            regime_info={"risk_multiplier": reg_mult_d * brier_scale_d, "sl_atr_buffer": sl_buf_d},
             rr_ratio=tp_atr_ratio,
             cfg=gatekeeper_cfg,
             dd_guard=dd_guard_d,
@@ -1724,15 +1762,27 @@ def _step_bot_d_closed_bar(
             pb_prev2 = float(bb_pctb_4h.iloc[idx_i - 2][c])
             mh_prev2 = float(macd_h_4h.iloc[idx_i - 2][c])
             bull_4h = px_prev > float(open_4h.loc[prev_ts, c])
-            p_cut_d = 0.45 if reg_code_d == "TENDENCIA_ALCISTA" else (0.43 if reg_code_d == "MERCADO_LATERAL" else 0.54)
+            use_cal_thr_d = bool(cfg_d.brier_skill_gate and is_cal_d)
+            if use_cal_thr_d:
+                p_cut_d = 0.39 if reg_code_d == "TENDENCIA_ALCISTA" else (0.37 if reg_code_d == "MERCADO_LATERAL" else 0.44)
+                p_flat_max_d = 0.45 if reg_code_d == "TENDENCIA_ALCISTA" else 0.50
+                p_spread_trend_d = 0.09 if reg_code_d == "TENDENCIA_ALCISTA" else 0.10
+                p_rebound_min_d = 0.40
+                p_spread_reb_d = 0.11
+            else:
+                p_cut_d = 0.45 if reg_code_d == "TENDENCIA_ALCISTA" else (0.43 if reg_code_d == "MERCADO_LATERAL" else 0.54)
+                p_flat_max_d = 0.42 if reg_code_d == "TENDENCIA_ALCISTA" else 0.48
+                p_spread_trend_d = 0.15 if reg_code_d == "TENDENCIA_ALCISTA" else 0.16
+                p_rebound_min_d = 0.46
+                p_spread_reb_d = 0.18
             allow_d_trend_reg = (reg_code_d == "TENDENCIA_ALCISTA") or (
                 reg_code_d == "MERCADO_LATERAL" and brel_v > 0.004 and vrel_v >= 1.05
             )
             nn_trend_ok = (
                 allow_d_trend_reg
                 and (p_up >= p_cut_d)
-                and (p_flat < (0.42 if reg_code_d == "TENDENCIA_ALCISTA" else 0.48))
-                and ((p_up - p_dn) >= (0.15 if reg_code_d == "TENDENCIA_ALCISTA" else 0.16))
+                and (p_flat < p_flat_max_d)
+                and ((p_up - p_dn) >= p_spread_trend_d)
                 and (p_r > 0.0010)
                 and (px_prev > e9_v > e21_v >= e55_v * (0.992 if reg_code_d == "TENDENCIA_ALCISTA" else 1.000))
                 and (mh_v > 0.0)
@@ -1741,8 +1791,8 @@ def _step_bot_d_closed_bar(
             )
             nn_rebound_ok = (
                 (reg_code_d != "TENDENCIA_BAJISTA")
-                and (p_up >= 0.46)
-                and ((p_up - p_dn) >= 0.18)
+                and (p_up >= p_rebound_min_d)
+                and ((p_up - p_dn) >= p_spread_reb_d)
                 and (p_r > 0.0016)
                 and bull_4h
                 and (e21_v >= e55_v * 0.995)
@@ -1752,7 +1802,14 @@ def _step_bot_d_closed_bar(
                 and (brel_v >= 0.0)
                 and (obv_v >= -0.10)
             )
-            nn_buy_ok = (nn_trend_ok or nn_rebound_ok) and allow_long_entries
+            if nn_trend_ok or nn_rebound_ok:
+                if brier_gate_veto:
+                    pf_d["veto_count"] = int(pf_d.get("veto_count", 0)) + 1
+                    nn_buy_ok = False
+                else:
+                    nn_buy_ok = bool(allow_long_entries)
+            else:
+                nn_buy_ok = False
             if nn_buy_ok:
                 score_d = (p_up - p_dn) * (1.0 + max(0.0, float(p_r) * 20.0))
                 cand_d = {
@@ -1862,6 +1919,102 @@ def _update_forming_bounds_bucket(
     return lo_map, hi_map
 
 
+def _merge_ohlcv_tail(
+    existing: Optional[Dict[str, pd.DataFrame]],
+    fresh_tail: Dict[str, pd.DataFrame],
+    coins: List[str],
+    max_bars: int,
+) -> Dict[str, pd.DataFrame]:
+    """Combina incrementalmente nuevas velas cerradas sobre el histórico 4H en memoria sin re-paginar todo el historial."""
+    if not existing:
+        return {c: fresh_tail[c].tail(max_bars).copy() for c in coins}
+    merged: Dict[str, pd.DataFrame] = {}
+    for c in coins:
+        prev_df = existing.get(c)
+        tail_df = fresh_tail.get(c)
+        if prev_df is None or len(prev_df) == 0:
+            merged[c] = tail_df.tail(max_bars).copy() if tail_df is not None else pd.DataFrame()
+        elif tail_df is None or len(tail_df) == 0:
+            merged[c] = prev_df.tail(max_bars).copy()
+        else:
+            comb = pd.concat([prev_df, tail_df])
+            comb = comb[~comb.index.duplicated(keep="last")].sort_index()
+            if len(comb) > max_bars:
+                comb = comb.iloc[-max_bars:]
+            comb.attrs = dict(tail_df.attrs or prev_df.attrs)
+            merged[c] = comb
+    return merged
+
+
+def _compute_4h_indicator_bundle(
+    candles_src: Dict[str, pd.DataFrame],
+    coins: List[str],
+    compute_ml_targets: bool = True,
+) -> Dict[str, Any]:
+    """Calcula indicadores 4H y régimen GMM (y opcionalmente tensor + triple barrera para BOT D)."""
+    close_df = pd.DataFrame({c: candles_src[c]["close"] for c in coins}).ffill().dropna()
+    open_df = pd.DataFrame({c: candles_src[c]["open"] for c in coins}).reindex(close_df.index).ffill()
+    high_df = pd.DataFrame({c: candles_src[c]["high"] for c in coins}).reindex(close_df.index).ffill()
+    low_df = pd.DataFrame({c: candles_src[c]["low"] for c in coins}).reindex(close_df.index).ffill()
+    vol_df = pd.DataFrame({c: candles_src[c]["volume"] for c in coins}).reindex(close_df.index).ffill().fillna(1.0)
+    vol_rel_df = vol_df / (vol_df.rolling(20, min_periods=5).mean() + 1e-9)
+    atr_df = pd.DataFrame({c: calc_atr(candles_src[c], 14) for c in coins}).reindex(close_df.index).ffill().fillna(1e-6)
+    rsi_df = pd.DataFrame({c: calc_rsi(close_df[c], 14) for c in coins}).ffill().fillna(50.0)
+    stoch_df = pd.DataFrame({c: calc_stoch_k(candles_src[c], 14, 3) for c in coins}).reindex(close_df.index).ffill().fillna(50.0)
+
+    ema9_df = close_df.ewm(span=9, adjust=False).mean()
+    ema21_df = close_df.ewm(span=21, adjust=False).mean()
+    ema55_df = close_df.ewm(span=55, adjust=False).mean()
+    roc12_df = (close_df.pct_change(12) * 100.0).fillna(0.0)
+    roc24_df = (close_df.pct_change(24) * 100.0).fillna(0.0)
+    macd_h_df = pd.DataFrame({c: compute_macd_pct(close_df[c])[2] for c in coins})
+    bb_pctb_df = pd.DataFrame({c: compute_bollinger(close_df[c], 20, 2.0)[3] for c in coins})
+    bb_bw_df = pd.DataFrame({c: compute_bollinger(close_df[c], 20, 2.0)[4] for c in coins})
+
+    adx_df = pd.DataFrame(index=close_df.index, columns=coins, dtype=float)
+    pdi_df = pd.DataFrame(index=close_df.index, columns=coins, dtype=float)
+    mdi_df = pd.DataFrame(index=close_df.index, columns=coins, dtype=float)
+    for c in coins:
+        a_v, p_v, m_v = calc_adx_di(candles_src[c], 14)
+        adx_df[c] = a_v.reindex(close_df.index).ffill().fillna(20.0)
+        pdi_df[c] = p_v.reindex(close_df.index).ffill().fillna(20.0)
+        mdi_df[c] = m_v.reindex(close_df.index).ffill().fillna(20.0)
+
+    obv_df = pd.DataFrame({c: calc_obv_slope(close_df[c], vol_df[c], 14) for c in coins}, index=close_df.index)
+    struct_df = calc_structure_and_btc_metrics(close_df, high_df, low_df, "BTC", 20)
+    ema200_dist_df = struct_df["ema200_dist"]
+    range_pos_df = struct_df["range_pos"]
+    rsi_accel_df = struct_df["rsi_accel"]
+    btc_corr_df = struct_df["btc_corr"]
+    btc_rel_df = struct_df["btc_rel"]
+    regimes_out = detect_market_regimes_gmm(close_df.iloc[:-1], adx_df.iloc[:-1], btc_col="BTC", seed=42)
+
+    bundle: Dict[str, Any] = {
+        "close_4h": close_df, "open_4h": open_df, "high_4h": high_df, "low_4h": low_df,
+        "vol_rel_4h": vol_rel_df, "atr_4h": atr_df, "rsi_4h": rsi_df, "stoch_4h": stoch_df,
+        "ema9_4h": ema9_df, "ema21_4h": ema21_df, "ema55_4h": ema55_df,
+        "roc12_4h": roc12_df, "roc24_4h": roc24_df, "macd_h_4h": macd_h_df,
+        "bb_pctb_4h": bb_pctb_df, "bb_bw_4h": bb_bw_df,
+        "adx_4h": adx_df, "pdi_4h": pdi_df, "mdi_4h": mdi_df,
+        "obv_4h": obv_df, "ema200_dist_4h": ema200_dist_df, "range_pos_4h": range_pos_df,
+        "rsi_accel_4h": rsi_accel_df, "btc_corr_4h": btc_corr_df, "btc_rel_4h": btc_rel_df,
+        "regimes_4h": regimes_out,
+    }
+    if compute_ml_targets:
+        tb_labels_df, tb_rets_df = compute_triple_barrier_labels(
+            close_df, high_df, low_df, atr_df, horizon=6, tp_atr_mult=2.40, sl_atr_mult=1.45, roundtrip_fee=SETTINGS.spot_fee_rate * 2.0
+        )
+        feat_tensor = build_ta_feature_tensor(
+            ema9_df, ema21_df, ema55_df, bb_pctb_df, bb_bw_df, roc12_df, roc24_df, macd_h_df,
+            rsi_df, stoch_df, vol_rel_df, obv_slope_df=obv_df, ema200_dist_df=ema200_dist_df,
+            range_pos_df=range_pos_df, btc_rel_df=btc_rel_df, rsi_accel_df=rsi_accel_df,
+        )
+        bundle["tb_labels_4h"] = tb_labels_df
+        bundle["tb_rets_4h"] = tb_rets_df
+        bundle["feat_tensor_4h"] = feat_tensor
+    return bundle
+
+
 def run_four_algorithmic_bots(
     oracle: MultiExchangeCryptoOracle,
     ohlcv_5y: Dict[str, pd.DataFrame],
@@ -1900,15 +2053,46 @@ def run_four_algorithmic_bots(
     key_1h = now_utc.strftime("%Y-%m-%d %H")
     key_4h = f"{today_utc_tag}-{now_utc.hour // 4}"
 
+    use_swap_c = bool(cfg_c.use_swap_candles and getattr(oracle, "supports_swap_intraday", False))
     need_15m = cache_bucket is None or cache_bucket.get("key_15m") != key_15m or "candles_15m_raw" not in cache_bucket
     need_1h = cache_bucket is None or cache_bucket.get("key_1h") != key_1h or "candles_1h_raw" not in cache_bucket
-    need_4h = cache_bucket is None or cache_bucket.get("key_4h") != key_4h or "candles_4h_raw" not in cache_bucket
+    prev_4h_cached = cache_bucket.get("candles_4h_raw") if cache_bucket is not None else None
+    need_4h = (
+        cache_bucket is None
+        or cache_bucket.get("key_4h") != key_4h
+        or not prev_4h_cached
+        or cache_bucket.get("fetched_4h_bars_cfg") != int(cfg_d.fetch_bars_4h)
+    )
+    prev_4h_swap_cached = cache_bucket.get("candles_4h_swap_raw") if cache_bucket is not None else None
+    need_4h_swap = bool(
+        use_swap_c and (
+            cache_bucket is None
+            or cache_bucket.get("key_4h_swap") != key_4h
+            or not prev_4h_swap_cached
+        )
+    )
 
-    if need_15m or need_1h or need_4h:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as tf_pool:
+    candles_4h_swap: Optional[Dict[str, pd.DataFrame]] = None
+    if need_15m or need_1h or need_4h or need_4h_swap:
+        have_full_4h = bool(
+            prev_4h_cached
+            and min((len(prev_4h_cached.get(c, ())) for c in coins), default=0) >= max(200, int(cfg_d.fetch_bars_4h) - 12)
+        )
+        lim_4h_req = 60 if have_full_4h else int(cfg_d.fetch_bars_4h)
+        have_full_4h_swap = bool(
+            prev_4h_swap_cached
+            and min((len(prev_4h_swap_cached.get(c, ())) for c in coins), default=0) >= 380
+        )
+        lim_4h_swap_req = 60 if have_full_4h_swap else 400
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4 if use_swap_c else 3) as tf_pool:
             fut_15m = tf_pool.submit(oracle.fetch_intraday_ohlcv, coins, "15m", 960) if need_15m else None
             fut_1h = tf_pool.submit(oracle.fetch_intraday_ohlcv, coins, "1H", 400) if need_1h else None
-            fut_4h = tf_pool.submit(oracle.fetch_intraday_ohlcv, coins, "4H", int(cfg_d.fetch_bars_4h)) if need_4h else None
+            fut_4h = tf_pool.submit(oracle.fetch_intraday_ohlcv, coins, "4H", lim_4h_req) if need_4h else None
+            fut_4h_swap = (
+                tf_pool.submit(oracle.fetch_intraday_ohlcv, coins, "4H", lim_4h_swap_req, market="swap")
+                if need_4h_swap
+                else None
+            )
             if fut_15m is not None:
                 candles_15m_raw = fut_15m.result()
                 if cache_bucket is not None:
@@ -1926,17 +2110,41 @@ def run_four_algorithmic_bots(
             else:
                 candles_1h = cache_bucket["candles_1h_raw"]
             if fut_4h is not None:
-                candles_4h_raw = fut_4h.result()
+                candles_4h_fetched = fut_4h.result()
+                candles_4h_raw = (
+                    _merge_ohlcv_tail(prev_4h_cached, candles_4h_fetched, coins, int(cfg_d.fetch_bars_4h))
+                    if have_full_4h
+                    else candles_4h_fetched
+                )
                 if cache_bucket is not None:
                     cache_bucket["key_4h"] = key_4h
+                    cache_bucket["fetched_4h_bars_cfg"] = int(cfg_d.fetch_bars_4h)
                     cache_bucket["candles_4h_raw"] = candles_4h_raw
                 candles_4h = candles_4h_raw
             else:
                 candles_4h = cache_bucket["candles_4h_raw"]
+            if fut_4h_swap is not None:
+                try:
+                    swap_fetched = fut_4h_swap.result()
+                    candles_4h_swap = (
+                        _merge_ohlcv_tail(prev_4h_swap_cached, swap_fetched, coins, 400)
+                        if have_full_4h_swap
+                        else swap_fetched
+                    )
+                    if cache_bucket is not None:
+                        cache_bucket["key_4h_swap"] = key_4h
+                        cache_bucket["candles_4h_swap_raw"] = candles_4h_swap
+                except Exception as exc_sw4h:
+                    logger.warning("BOT C: fallo en velas SWAP 4H (%s); usando respaldo Spot 4H.", exc_sw4h)
+                    candles_4h_swap = None
+            elif use_swap_c:
+                candles_4h_swap = prev_4h_swap_cached
     else:
         candles_15m = cache_bucket["candles_15m_raw"]
         candles_1h = cache_bucket["candles_1h_raw"]
         candles_4h = cache_bucket["candles_4h_raw"]
+        if use_swap_c:
+            candles_4h_swap = prev_4h_swap_cached
 
     anchor_coin_f = "BTC" if "BTC" in candles_15m else coins[0]
     df_15_f = candles_15m[anchor_coin_f]
@@ -2042,97 +2250,78 @@ def run_four_algorithmic_bots(
             }
 
     # Indicadores 4H, variables ortogonales y detector GMM de 4 regímenes cacheados por vela
-    if cache_bucket is not None and cache_bucket.get("ind_4h_key") == key_4h and "ind_4h" in cache_bucket:
+    spot_4h_bars_n = len(candles_4h[coins[0]])
+    ind_4h_cache_key = (key_4h, spot_4h_bars_n)
+    if cache_bucket is not None and cache_bucket.get("ind_4h_key") == ind_4h_cache_key and "ind_4h" in cache_bucket:
         ind_4h = cache_bucket["ind_4h"]
-        close_4h = ind_4h["close_4h"]
-        open_4h = ind_4h["open_4h"]
-        high_4h = ind_4h["high_4h"]
-        low_4h = ind_4h["low_4h"]
-        vol_rel_4h = ind_4h["vol_rel_4h"]
-        atr_4h = ind_4h["atr_4h"]
-        rsi_4h = ind_4h["rsi_4h"]
-        stoch_4h = ind_4h["stoch_4h"]
-        ema9_4h = ind_4h["ema9_4h"]
-        ema21_4h = ind_4h["ema21_4h"]
-        ema55_4h = ind_4h["ema55_4h"]
-        roc12_4h = ind_4h["roc12_4h"]
-        roc24_4h = ind_4h["roc24_4h"]
-        macd_h_4h = ind_4h["macd_h_4h"]
-        bb_pctb_4h = ind_4h["bb_pctb_4h"]
-        bb_bw_4h = ind_4h["bb_bw_4h"]
-        adx_4h = ind_4h["adx_4h"]
-        pdi_4h = ind_4h["pdi_4h"]
-        mdi_4h = ind_4h["mdi_4h"]
-        obv_4h = ind_4h["obv_4h"]
-        ema200_dist_4h = ind_4h["ema200_dist_4h"]
-        range_pos_4h = ind_4h["range_pos_4h"]
-        rsi_accel_4h = ind_4h["rsi_accel_4h"]
-        btc_corr_4h = ind_4h["btc_corr_4h"]
-        btc_rel_4h = ind_4h["btc_rel_4h"]
-        regimes_4h = ind_4h["regimes_4h"]
-        tb_labels_4h = ind_4h["tb_labels_4h"]
-        tb_rets_4h = ind_4h["tb_rets_4h"]
-        feat_tensor_4h = ind_4h["feat_tensor_4h"]
     else:
-        close_4h = pd.DataFrame({c: candles_4h[c]["close"] for c in coins}).ffill().dropna()
-        open_4h = pd.DataFrame({c: candles_4h[c]["open"] for c in coins}).reindex(close_4h.index).ffill()
-        high_4h = pd.DataFrame({c: candles_4h[c]["high"] for c in coins}).reindex(close_4h.index).ffill()
-        low_4h = pd.DataFrame({c: candles_4h[c]["low"] for c in coins}).reindex(close_4h.index).ffill()
-        vol_4h = pd.DataFrame({c: candles_4h[c]["volume"] for c in coins}).reindex(close_4h.index).ffill().fillna(1.0)
-        vol_rel_4h = vol_4h / (vol_4h.rolling(20, min_periods=5).mean() + 1e-9)
-        atr_4h = pd.DataFrame({c: calc_atr(candles_4h[c], 14) for c in coins}).reindex(close_4h.index).ffill().fillna(1e-6)
-        rsi_4h = pd.DataFrame({c: calc_rsi(close_4h[c], 14) for c in coins}).ffill().fillna(50.0)
-        stoch_4h = pd.DataFrame({c: calc_stoch_k(candles_4h[c], 14, 3) for c in coins}).reindex(close_4h.index).ffill().fillna(50.0)
-
-        ema9_4h = close_4h.ewm(span=9, adjust=False).mean()
-        ema21_4h = close_4h.ewm(span=21, adjust=False).mean()
-        ema55_4h = close_4h.ewm(span=55, adjust=False).mean()
-        roc12_4h = (close_4h.pct_change(12) * 100.0).fillna(0.0)
-        roc24_4h = (close_4h.pct_change(24) * 100.0).fillna(0.0)
-        macd_h_4h = pd.DataFrame({c: compute_macd_pct(close_4h[c])[2] for c in coins})
-        bb_pctb_4h = pd.DataFrame({c: compute_bollinger(close_4h[c], 20, 2.0)[3] for c in coins})
-        bb_bw_4h = pd.DataFrame({c: compute_bollinger(close_4h[c], 20, 2.0)[4] for c in coins})
-
-        adx_4h = pd.DataFrame(index=close_4h.index, columns=coins, dtype=float)
-        pdi_4h = pd.DataFrame(index=close_4h.index, columns=coins, dtype=float)
-        mdi_4h = pd.DataFrame(index=close_4h.index, columns=coins, dtype=float)
-        for c in coins:
-            a_v, p_v, m_v = calc_adx_di(candles_4h[c], 14)
-            adx_4h[c] = a_v.reindex(close_4h.index).ffill().fillna(20.0)
-            pdi_4h[c] = p_v.reindex(close_4h.index).ffill().fillna(20.0)
-            mdi_4h[c] = m_v.reindex(close_4h.index).ffill().fillna(20.0)
-
-        obv_4h = pd.DataFrame({c: calc_obv_slope(close_4h[c], vol_4h[c], 14) for c in coins}, index=close_4h.index)
-        struct_4h = calc_structure_and_btc_metrics(close_4h, high_4h, low_4h, "BTC", 20)
-        ema200_dist_4h = struct_4h["ema200_dist"]
-        range_pos_4h = struct_4h["range_pos"]
-        rsi_accel_4h = struct_4h["rsi_accel"]
-        btc_corr_4h = struct_4h["btc_corr"]
-        btc_rel_4h = struct_4h["btc_rel"]
-        regimes_4h = detect_market_regimes_gmm(close_4h.iloc[:-1], adx_4h.iloc[:-1], btc_col="BTC", seed=42)
-        tb_labels_4h, tb_rets_4h = compute_triple_barrier_labels(
-            close_4h, high_4h, low_4h, atr_4h, horizon=6, tp_atr_mult=2.40, sl_atr_mult=1.45, roundtrip_fee=SETTINGS.spot_fee_rate * 2.0
-        )
-        feat_tensor_4h = build_ta_feature_tensor(
-            ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h, roc12_4h, roc24_4h, macd_h_4h,
-            rsi_4h, stoch_4h, vol_rel_4h, obv_slope_df=obv_4h, ema200_dist_df=ema200_dist_4h,
-            range_pos_df=range_pos_4h, btc_rel_df=btc_rel_4h, rsi_accel_df=rsi_accel_4h,
-        )
-
+        ind_4h = _compute_4h_indicator_bundle(candles_4h, coins, compute_ml_targets=True)
         if cache_bucket is not None:
-            cache_bucket["ind_4h_key"] = key_4h
-            cache_bucket["ind_4h"] = {
-                "close_4h": close_4h, "open_4h": open_4h, "high_4h": high_4h, "low_4h": low_4h,
-                "vol_rel_4h": vol_rel_4h, "atr_4h": atr_4h, "rsi_4h": rsi_4h, "stoch_4h": stoch_4h,
-                "ema9_4h": ema9_4h, "ema21_4h": ema21_4h, "ema55_4h": ema55_4h,
-                "roc12_4h": roc12_4h, "roc24_4h": roc24_4h, "macd_h_4h": macd_h_4h,
-                "bb_pctb_4h": bb_pctb_4h, "bb_bw_4h": bb_bw_4h,
-                "adx_4h": adx_4h, "pdi_4h": pdi_4h, "mdi_4h": mdi_4h,
-                "obv_4h": obv_4h, "ema200_dist_4h": ema200_dist_4h, "range_pos_4h": range_pos_4h,
-                "rsi_accel_4h": rsi_accel_4h, "btc_corr_4h": btc_corr_4h, "btc_rel_4h": btc_rel_4h,
-                "regimes_4h": regimes_4h, "tb_labels_4h": tb_labels_4h, "tb_rets_4h": tb_rets_4h,
-                "feat_tensor_4h": feat_tensor_4h,
-            }
+            cache_bucket["ind_4h_key"] = ind_4h_cache_key
+            cache_bucket["ind_4h"] = ind_4h
+
+    close_4h = ind_4h["close_4h"]
+    open_4h = ind_4h["open_4h"]
+    high_4h = ind_4h["high_4h"]
+    low_4h = ind_4h["low_4h"]
+    vol_rel_4h = ind_4h["vol_rel_4h"]
+    atr_4h = ind_4h["atr_4h"]
+    rsi_4h = ind_4h["rsi_4h"]
+    stoch_4h = ind_4h["stoch_4h"]
+    ema9_4h = ind_4h["ema9_4h"]
+    ema21_4h = ind_4h["ema21_4h"]
+    ema55_4h = ind_4h["ema55_4h"]
+    roc12_4h = ind_4h["roc12_4h"]
+    roc24_4h = ind_4h["roc24_4h"]
+    macd_h_4h = ind_4h["macd_h_4h"]
+    bb_pctb_4h = ind_4h["bb_pctb_4h"]
+    bb_bw_4h = ind_4h["bb_bw_4h"]
+    adx_4h = ind_4h["adx_4h"]
+    pdi_4h = ind_4h["pdi_4h"]
+    mdi_4h = ind_4h["mdi_4h"]
+    obv_4h = ind_4h["obv_4h"]
+    ema200_dist_4h = ind_4h["ema200_dist_4h"]
+    range_pos_4h = ind_4h["range_pos_4h"]
+    rsi_accel_4h = ind_4h["rsi_accel_4h"]
+    btc_corr_4h = ind_4h["btc_corr_4h"]
+    btc_rel_4h = ind_4h["btc_rel_4h"]
+    regimes_4h = ind_4h["regimes_4h"]
+    tb_labels_4h = ind_4h["tb_labels_4h"]
+    tb_rets_4h = ind_4h["tb_rets_4h"]
+    feat_tensor_4h = ind_4h["feat_tensor_4h"]
+
+    # Pipeline 4H dedicado para BOT C (velas nativas USDT-SWAP cuando swap_candles_c está activo)
+    using_native_swap_4h = bool(use_swap_c and candles_4h_swap is not None)
+    if using_native_swap_4h and candles_4h_swap is not None:
+        swap_4h_bars_n = len(candles_4h_swap[coins[0]])
+        ind_4h_swap_key = (key_4h, swap_4h_bars_n)
+        if cache_bucket is not None and cache_bucket.get("ind_4h_swap_key") == ind_4h_swap_key and "ind_4h_swap" in cache_bucket:
+            ind_4h_c = cache_bucket["ind_4h_swap"]
+        else:
+            ind_4h_c = _compute_4h_indicator_bundle(candles_4h_swap, coins, compute_ml_targets=False)
+            if cache_bucket is not None:
+                cache_bucket["ind_4h_swap_key"] = ind_4h_swap_key
+                cache_bucket["ind_4h_swap"] = ind_4h_c
+    else:
+        ind_4h_c = ind_4h
+
+    close_4h_c = ind_4h_c["close_4h"]
+    open_4h_c = ind_4h_c["open_4h"]
+    high_4h_c = ind_4h_c["high_4h"]
+    low_4h_c = ind_4h_c["low_4h"]
+    vol_rel_4h_c = ind_4h_c["vol_rel_4h"]
+    atr_4h_c = ind_4h_c["atr_4h"]
+    ema21_4h_c = ind_4h_c["ema21_4h"]
+    ema55_4h_c = ind_4h_c["ema55_4h"]
+    roc24_4h_c = ind_4h_c["roc24_4h"]
+    macd_h_4h_c = ind_4h_c["macd_h_4h"]
+    bb_pctb_4h_c = ind_4h_c["bb_pctb_4h"]
+    adx_4h_c = ind_4h_c["adx_4h"]
+    pdi_4h_c = ind_4h_c["pdi_4h"]
+    mdi_4h_c = ind_4h_c["mdi_4h"]
+    obv_4h_c = ind_4h_c["obv_4h"]
+    btc_corr_4h_c = ind_4h_c["btc_corr_4h"]
+    regimes_4h_c = ind_4h_c["regimes_4h"]
 
     # =========================================================================
     # INDICADORES DIARIOS (1D) Y RÉGIMEN GMM 1D CACHEADOS POR VELA
@@ -2194,7 +2383,7 @@ def run_four_algorithmic_bots(
 
     funding_rates_8h = np.array([float(market_snapshot[c]["funding_rate_8h_pct"]) / 100.0 for c in coins])
     oi_vol_ratio_vec = np.array([float(market_snapshot[c].get("oi_vol_ratio", 0.35)) for c in coins])
-    if cache_bucket is not None and cache_bucket.get("funding_df_4h_key") == key_4h and "funding_df_4h" in cache_bucket:
+    if cache_bucket is not None and cache_bucket.get("funding_df_4h_key") == ind_4h_cache_key and "funding_df_4h" in cache_bucket:
         funding_df_4h = cache_bucket["funding_df_4h"]
     else:
         funding_hist_raw = (cache_bucket or {}).get("funding_hist") or {}
@@ -2207,11 +2396,24 @@ def run_four_algorithmic_bots(
             else:
                 funding_df_4h[c] = float(funding_rates_8h[j])
         if cache_bucket is not None:
-            cache_bucket["funding_df_4h_key"] = key_4h
+            cache_bucket["funding_df_4h_key"] = ind_4h_cache_key
             cache_bucket["funding_df_4h"] = funding_df_4h
+    if close_4h_c.index.equals(close_4h.index):
+        funding_df_4h_c = funding_df_4h
+    else:
+        funding_hist_raw = (cache_bucket or {}).get("funding_hist") or {}
+        funding_df_4h_c = pd.DataFrame(index=close_4h_c.index, columns=coins, dtype=float)
+        for j, c in enumerate(coins):
+            s_fr = funding_hist_raw.get(c)
+            if isinstance(s_fr, pd.Series) and len(s_fr) > 0:
+                aligned_fr_c = s_fr.reindex(close_4h_c.index.union(s_fr.index)).sort_index().ffill().reindex(close_4h_c.index)
+                funding_df_4h_c[c] = aligned_fr_c.fillna(float(funding_rates_8h[j]))
+            else:
+                funding_df_4h_c[c] = float(funding_rates_8h[j])
     spread_bps_map = {c: float(market_snapshot[c].get("spread_bps", 1.0)) for c in coins}
     cross_bps_map = {c: float(market_snapshot[c].get("cross_exchange_bps", 2.0)) for c in coins}
     oi_hist_df_4h: Optional[pd.DataFrame] = None
+    oi_hist_df_4h_c: Optional[pd.DataFrame] = None
     if cfg_c.replay_oi_filter:
         fetch_oi_fn = getattr(oracle, "fetch_oi_history", None)
         if callable(fetch_oi_fn):
@@ -2240,9 +2442,17 @@ def run_four_algorithmic_bots(
             logger.warning("BOT C replay_oi_filter=True: el cliente no expone fetch_oi_history; OI solo en última barra.")
             if cache_bucket is not None:
                 cache_bucket["_oi_hist_warned"] = True
+        if oi_hist_df_4h is not None:
+            oi_hist_df_4h_c = (
+                oi_hist_df_4h
+                if close_4h_c.index.equals(close_4h.index)
+                else oi_hist_df_4h.reindex(close_4h_c.index, method="ffill").bfill()
+            )
     eval_start_4h = max(35, len(close_4h) - 271)
+    eval_start_4h_c = max(35, len(close_4h_c) - 271)
     cur_reg_4h = regimes_4h["current_regime"]
     reg_series_4h = regimes_4h["regime_codes_series"]
+    reg_series_4h_c = regimes_4h_c["regime_codes_series"]
     reg_probs_df_4h = regimes_4h.get("regime_probs_df")
     reg_series_1d = regimes_1d["regime_codes_series"]
     reg_15m_aligned = reg_series_4h.reindex(close_15m.index, method="ffill").fillna("MERCADO_LATERAL")
@@ -2331,6 +2541,7 @@ def run_four_algorithmic_bots(
     min_15m_window_str = close_15m.index[min(30, len(close_15m) - 1)].strftime("%Y-%m-%d %H:%M")
     min_1d_window_str = d_rets.index[min(2, len(d_rets) - 1)].strftime("%Y-%m-%d")
     min_4h_window_str = close_4h.index[min(35, len(close_4h) - 1)].strftime("%Y-%m-%d %H:%M")
+    min_4h_c_window_str = close_4h_c.index[min(35, len(close_4h_c) - 1)].strftime("%Y-%m-%d %H:%M")
     ledger_ok = False
     if isinstance(disk_state, dict) and isinstance(disk_state.get("certified_orders"), list) and len(disk_state["certified_orders"]) >= 10:
         ok_chk, _ = _ledger_integrity_ok(disk_state)
@@ -2449,7 +2660,7 @@ def run_four_algorithmic_bots(
         return pf_new
 
     def _bootstrap_bot_c() -> Dict[str, Any]:
-        anchor_4h_ts = close_4h.index[eval_start_4h - 1]
+        anchor_4h_ts = close_4h_c.index[eval_start_4h_c - 1]
         pf_new: Dict[str, Any] = {
             "inception_utc": anchor_4h_ts.strftime("%Y-%m-%d %H:%M UTC"),
             "last_closed_bar": anchor_4h_ts.strftime("%Y-%m-%d %H:%M"),
@@ -2468,23 +2679,23 @@ def run_four_algorithmic_bots(
             "rets": [],
             "trades": [],
         }
-        last_closed_c_idx = len(close_4h) - 1
-        for idx_i in range(eval_start_4h, len(close_4h)):
-            fr_vec_c = funding_rates_8h if idx_i == last_closed_c_idx else funding_df_4h.loc[close_4h.index[idx_i - 1]].values
+        last_closed_c_idx = len(close_4h_c) - 1
+        for idx_i in range(eval_start_4h_c, len(close_4h_c)):
+            fr_vec_c = funding_rates_8h if idx_i == last_closed_c_idx else funding_df_4h_c.loc[close_4h_c.index[idx_i - 1]].values
             if idx_i == last_closed_c_idx:
                 oi_vec_c = oi_vol_ratio_vec
-            elif cfg_c.replay_oi_filter and oi_hist_df_4h is not None:
-                oi_vec_c = oi_hist_df_4h.loc[close_4h.index[idx_i - 1], coins].to_numpy(dtype=float)
+            elif cfg_c.replay_oi_filter and oi_hist_df_4h_c is not None:
+                oi_vec_c = oi_hist_df_4h_c.loc[close_4h_c.index[idx_i - 1], coins].to_numpy(dtype=float)
             else:
                 oi_vec_c = None
             _step_bot_c_closed_bar(
-                pf_new, idx_i, coins, close_4h, low_4h, high_4h,
-                ema21_4h, ema55_4h, roc24_4h, macd_h_4h, bb_pctb_4h,
-                adx_4h, pdi_4h, mdi_4h, atr_4h, vol_rel_4h, fr_vec_c,
-                oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
+                pf_new, idx_i, coins, close_4h_c, low_4h_c, high_4h_c,
+                ema21_4h_c, ema55_4h_c, roc24_4h_c, macd_h_4h_c, bb_pctb_4h_c,
+                adx_4h_c, pdi_4h_c, mdi_4h_c, atr_4h_c, vol_rel_4h_c, fr_vec_c,
+                oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h_c, regime_series_4h=reg_series_4h_c,
                 gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
-                cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h,
-                open_4h=open_4h, cfg_c=cfg_c,
+                cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h_c,
+                open_4h=open_4h_c, cfg_c=cfg_c,
             )
         _mark_forward_start(pf_new)
         return pf_new
@@ -2601,13 +2812,13 @@ def run_four_algorithmic_bots(
         rec_map = {
             "bot_a": _is_bot_recoverable(pfs_disk["bot_a"], min_15m_window_str),
             "bot_b": _is_bot_recoverable(pfs_disk["bot_b"], min_1d_window_str),
-            "bot_c": _is_bot_recoverable(pfs_disk["bot_c"], min_4h_window_str),
+            "bot_c": _is_bot_recoverable(pfs_disk["bot_c"], min_4h_c_window_str),
             "bot_d": _is_bot_recoverable(pfs_disk["bot_d"], min_4h_window_str),
         }
         win_map = {
             "bot_a": min_15m_window_str,
             "bot_b": min_1d_window_str,
-            "bot_c": min_4h_window_str,
+            "bot_c": min_4h_c_window_str,
             "bot_d": min_4h_window_str,
         }
         if PRESERVE_HISTORY_ON_GAP:
@@ -2703,7 +2914,7 @@ def run_four_algorithmic_bots(
             logger.warning(
                 "BOT C re-inicializado: ventana de estado no recuperable (last_closed_bar=%s < %s)",
                 str(pfs_disk["bot_c"].get("last_closed_bar") or ""),
-                min_4h_window_str,
+                min_4h_c_window_str,
             )
             pf_c = _bootstrap_bot_c()
             _enrich_bootstrap_trades(pf_c)
@@ -2840,28 +3051,28 @@ def run_four_algorithmic_bots(
                 inc_new_orders.append(_enrich_order_meta(tr_new, pf_b["inception_utc"], pf_b["eq_curve"][-1]))
 
         last_bar_c = str(pf_c.get("last_closed_bar") or "")
-        last_closed_c_idx = len(close_4h) - 1
-        for idx_i in range(35, len(close_4h)):
-            ts_4h = close_4h.index[idx_i]
+        last_closed_c_idx = len(close_4h_c) - 1
+        for idx_i in range(35, len(close_4h_c)):
+            ts_4h = close_4h_c.index[idx_i]
             ts_str = ts_4h.strftime("%Y-%m-%d %H:%M")
             if ts_str <= last_bar_c:
                 continue
             inc_allow_long, inc_allow_short = _gov_flags()
-            fr_vec_c = funding_rates_8h if idx_i == last_closed_c_idx else funding_df_4h.loc[close_4h.index[idx_i - 1]].values
+            fr_vec_c = funding_rates_8h if idx_i == last_closed_c_idx else funding_df_4h_c.loc[close_4h_c.index[idx_i - 1]].values
             if idx_i == last_closed_c_idx:
                 oi_vec_c = oi_vol_ratio_vec
-            elif cfg_c.replay_oi_filter and oi_hist_df_4h is not None:
-                oi_vec_c = oi_hist_df_4h.loc[close_4h.index[idx_i - 1], coins].to_numpy(dtype=float)
+            elif cfg_c.replay_oi_filter and oi_hist_df_4h_c is not None:
+                oi_vec_c = oi_hist_df_4h_c.loc[close_4h_c.index[idx_i - 1], coins].to_numpy(dtype=float)
             else:
                 oi_vec_c = None
             em_c = _step_bot_c_closed_bar(
-                pf_c, idx_i, coins, close_4h, low_4h, high_4h,
-                ema21_4h, ema55_4h, roc24_4h, macd_h_4h, bb_pctb_4h,
-                adx_4h, pdi_4h, mdi_4h, atr_4h, vol_rel_4h, fr_vec_c,
-                oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
+                pf_c, idx_i, coins, close_4h_c, low_4h_c, high_4h_c,
+                ema21_4h_c, ema55_4h_c, roc24_4h_c, macd_h_4h_c, bb_pctb_4h_c,
+                adx_4h_c, pdi_4h_c, mdi_4h_c, atr_4h_c, vol_rel_4h_c, fr_vec_c,
+                oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h_c, regime_series_4h=reg_series_4h_c,
                 gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
-                cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h,
-                open_4h=open_4h, cfg_c=cfg_c,
+                cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h_c,
+                open_4h=open_4h_c, cfg_c=cfg_c,
                 allow_long_entries=inc_allow_long,
                 allow_short_entries=inc_allow_short,
             )
@@ -2923,9 +3134,13 @@ def run_four_algorithmic_bots(
     perp_init_hi: Dict[str, float] = {}
     if "4h_perp" not in fb_store or fb_store["4h_perp"].get("key") != key_4h:
         for c in coins:
-            basis_c = perp_live_map[c] / max(spot_live_map[c], 1e-8)
-            perp_init_lo[c] = min(float(low_4h.iloc[-1][c]) * basis_c, float(open_4h.iloc[-1][c]) * basis_c, perp_live_map[c])
-            perp_init_hi[c] = max(float(high_4h.iloc[-1][c]) * basis_c, float(open_4h.iloc[-1][c]) * basis_c, perp_live_map[c])
+            if using_native_swap_4h:
+                perp_init_lo[c] = min(float(low_4h_c.iloc[-1][c]), float(open_4h_c.iloc[-1][c]), perp_live_map[c])
+                perp_init_hi[c] = max(float(high_4h_c.iloc[-1][c]), float(open_4h_c.iloc[-1][c]), perp_live_map[c])
+            else:
+                basis_c = perp_live_map[c] / max(spot_live_map[c], 1e-8)
+                perp_init_lo[c] = min(float(low_4h.iloc[-1][c]) * basis_c, float(open_4h.iloc[-1][c]) * basis_c, perp_live_map[c])
+                perp_init_hi[c] = max(float(high_4h.iloc[-1][c]) * basis_c, float(open_4h.iloc[-1][c]) * basis_c, perp_live_map[c])
     form_lo_4h_perp, form_hi_4h_perp = _update_forming_bounds_bucket(
         fb_store, "4h_perp", key_4h, coins, perp_live_map, perp_init_lo, perp_init_hi,
     )
@@ -2992,7 +3207,7 @@ def run_four_algorithmic_bots(
     em_rt_c = step_realtime_futures_protections(
         pf_c, coins, perp_live_map,
         form_lo_4h_perp, form_hi_4h_perp,
-        atr_4h.iloc[-2].to_dict(), vol_rel_4h.iloc[-2].to_dict(),
+        atr_4h_c.iloc[-2].to_dict(), vol_rel_4h_c.iloc[-2].to_dict(),
         now_time_utc, now_ts_iso, SETTINGS.futures_fee_rate,
         cfg_c=cfg_c,
         slippage_bps_map=slip_rt_c,
@@ -3159,7 +3374,7 @@ def run_four_algorithmic_bots(
                 upnl_u = q_signed * (px_m - ep)
                 sign_f = 1.0 if q_signed > 0 else -1.0
                 upnl_p = sign_f * ((px_m / max(ep, 1e-8)) - 1.0) * 100.0
-                atr_c = float(atr_4h.iloc[-1][c])
+                atr_c = float(atr_4h_c.iloc[-1][c])
                 sl_p = float(sl_c[c]) if sl_c.get(c, 0.0) > 0.0 else ep * (1.0 - sign_f * max(0.018, (cfg_c.sl_atr_mult * atr_c) / max(ep, 1e-6)))
                 tp_p = float(tp_c[c]) if tp_c.get(c, 0.0) > 0.0 else ep * (1.0 + sign_f * max(0.026, (cfg_c.sl_atr_mult * cfg_c.tp_stop_ratio * atr_c) / max(ep, 1e-6)))
                 rows.append({
@@ -3589,8 +3804,8 @@ def run_four_algorithmic_bots(
             "inception_utc": inception_map["bot_a"],
             "elapsed_days": elapsed_days_map["bot_a"],
             "latest_order": latest_order_by_bot.get("bot_a"),
-            "methodology": "Velas 15m + Filtro 1H + Modelo GMM 4 Regímenes (EMA 9/21/55, ADX >= 20, ATR >= 0.36%, OBV, distancia EMA200, Bollinger %B con veto bajista, MACD, Volumen >= 1.08x) + Gatekeeper",
-            "risk_profile": "Presupuesto Dinámico de Riesgo (Taker+Slippage 0.12% · Riesgo 0.25%–0.55%/orden · Spread <= 12 bps · Parcial 45% a 1.75x ATR >= $12/tramo · SL 2.00x ATR · TP 3.60x ATR · Trailing +0.65% · Límite DD -8.5%)",
+            "methodology": "Velas 15m + Filtro 1H + Modelo GMM 4 Regímenes (EMA 9/21/55, ADX >= 22, ATR >= 0.48%, OBV, distancia EMA200, %B, MACD, Volumen >= 1.18x) + Gatekeeper RR Neto",
+            "risk_profile": "Presupuesto Dinámico Asimétrico (Taker+Slippage 0.12% · RR Neto >= 1.30 · Riesgo 0.25%–0.55%/orden · Spread <= 12 bps · Parcial 25% a 2.50x ATR · SL 2.00x ATR · Trailing 1.60x ATR desde +1.75x ATR · Límite DD -8.5%)",
             "cash_usd": round(cash_a, 4),
             "fees_paid_usd": round(fees_cum_a, 2),
             "is_futures": False,
@@ -3627,8 +3842,8 @@ def run_four_algorithmic_bots(
             "inception_utc": inception_map["bot_c"],
             "elapsed_days": elapsed_days_map["bot_c"],
             "latest_order": latest_order_by_bot.get("bot_c"),
-            "methodology": "Tendencia EMA 21/55 + Ruptura Bollinger + ROC(24) + ADX/DI + Carry Funding 8h + Open Interest SWAP + OBV + Rebalanceo Delta",
-            "risk_profile": "Direccional Cubierto (Largos/Cortos SWAP · Bruto <= 1.05x · SL 2.85x ATR · Trailing 1.85x ATR · Umbral estricto en rango lateral)",
+            "methodology": "Velas Nativas 4H USDT-SWAP + EMA 21/55 + Histéresis de Salida + Bollinger + ROC(24) + ADX/DI + Carry Funding 8h + Open Interest SWAP + OBV",
+            "risk_profile": "Direccional Cubierto SWAP (Largos/Cortos · Slippage Explícito · Histéresis Anti-Whipsaw · Bruto <= 0.70x · SL 2.85x ATR · Trailing 1.95x ATR)",
             "cash_usd": round(realized_cash_c, 4),
             "fees_paid_usd": round(fees_cum_c, 2),
             "is_futures": True,
@@ -3646,8 +3861,8 @@ def run_four_algorithmic_bots(
             "inception_utc": inception_map["bot_d"],
             "elapsed_days": elapsed_days_map["bot_d"],
             "latest_order": latest_order_by_bot.get("bot_d"),
-            "methodology": "Ensamble Multiclase (44% HistGradientBoosting + 26% MLP(32,16) + 15% Logit L2 + 15% Prior GMM) con Triple-Barrera, purga temporal y validación OOS",
-            "risk_profile": "Control Pre-Ejecución de Capital y Salida Escalonada (Riesgo 0.25%–0.55%/orden · Reserva >= 25% USDT · Parcial 45% a 1.35x ATR >= $12/tramo · TP 2.40x ATR · Expiración 6v · Trailing 1.30x ATR)",
+            "methodology": "Ensamble Multiclase Calibrado Platt OOS (44% HistGradientBoosting + 26% MLP(32,16) + 15% Logit L2 + 15% Prior GMM) sobre 2,400 velas 4H (~14,400 muestras) con Triple-Barrera y Compuerta Brier Skill",
+            "risk_profile": "Control Pre-Ejecución y Compuerta Brier Skill (Veto si BSS < -0.05 · Escala 0.65x si BSS < 0 · Riesgo 0.25%–0.55%/orden · Reserva >= 25% USDT · Parcial 45% a 1.35x ATR · TP 2.40x ATR · Trailing 1.30x ATR)",
             "cash_usd": round(cash_d, 4),
             "fees_paid_usd": round(fees_cum_d, 2),
             "is_futures": False,
