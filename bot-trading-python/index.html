@@ -1188,26 +1188,35 @@
     }
     .bot-metrics-strip {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 0.45rem;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.42rem;
       background: #F4F6FA;
       border: 1px solid #E2E8F0;
       border-radius: 10px;
-      padding: 0.6rem 0.7rem;
+      padding: 0.6rem 0.68rem;
     }
-    @media (max-width: 520px) { .bot-metrics-strip { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 1120px) and (min-width: 861px) {
+      .bot-metrics-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      .bot-metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .bm-lbl {
       display: block;
-      font-size: 0.63rem;
+      font-size: 0.61rem;
       font-weight: 700;
       text-transform: uppercase;
       color: #64748B;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .bm-val {
       font-family: 'JetBrains Mono', Consolas, monospace;
-      font-size: 0.91rem;
+      font-size: 0.87rem;
       font-weight: 800;
       color: #0B1B33;
+      white-space: nowrap;
     }
 
     /* =========================================================================
@@ -2994,6 +3003,20 @@
       renderPythonCodeDrawer();
     }
 
+    function computeLiveBotCagrPct(botObj, botKey, finalUsd) {
+      var st = (botObj && botObj.stats) || {};
+      var baseUsd = Math.max(Number(st.base_usd || 1000.0), 1e-8);
+      var ppy = botKey === 'bot_a' ? 35040.0 : (botKey === 'bot_b' ? 365.0 : 2190.0);
+      var nBars = (botObj && botObj.equity_curve && botObj.equity_curve.length > 1) ? (botObj.equity_curve.length - 1) : 0;
+      var years = (nBars > 0 && nBars < 3599)
+        ? (nBars / ppy)
+        : (Math.max(Number(st.sample_days || (botObj && botObj.elapsed_days) || 1.0), 0.0) / 365.0);
+      var effYears = Math.max(years, 1.0 / 365.0);
+      var baseRatio = Math.max(1e-6, Number(finalUsd) / baseUsd);
+      var rawCagr = Math.max(-0.9999, Math.min(100.0, Math.pow(baseRatio, 1.0 / effYears) - 1.0));
+      return Number((rawCagr * 100.0).toFixed(2));
+    }
+
     // =========================================================================
     function recalculateAllBotsMarkToMarket() {
       if (!SUITE || !SUITE.algo_bots) return;
@@ -3107,9 +3130,13 @@
             pos.weight_pct = totEq > 0 ? Number(((pos.notional_usd / totEq) * 100.0).toFixed(2)) : 0;
           });
 
+          var prevFinalSpot = Number(b.stats.final_usd);
           b.stats.final_usd = totEq;
           b.stats.net_pnl_usd = Number((totEq - b.stats.base_usd).toFixed(2));
           b.stats.total_return_pct = Number((((totEq / b.stats.base_usd) - 1.0) * 100.0).toFixed(2));
+          if (!isFinite(Number(b.stats.cagr_pct)) || Math.abs(totEq - prevFinalSpot) >= 0.005) {
+            b.stats.cagr_pct = computeLiveBotCagrPct(b, bk, totEq);
+          }
           if (b.equity_curve && b.equity_curve.length) {
             b.equity_curve[b.equity_curve.length - 1] = totEq;
           }
@@ -3146,9 +3173,13 @@
             }
           });
 
+          var prevFinalFut = Number(b.stats.final_usd);
           b.stats.final_usd = totEqC;
           b.stats.net_pnl_usd = Number((totEqC - b.stats.base_usd).toFixed(2));
           b.stats.total_return_pct = Number((((totEqC / b.stats.base_usd) - 1.0) * 100.0).toFixed(2));
+          if (!isFinite(Number(b.stats.cagr_pct)) || Math.abs(totEqC - prevFinalFut) >= 0.005) {
+            b.stats.cagr_pct = computeLiveBotCagrPct(b, bk, totEqC);
+          }
           if (b.equity_curve && b.equity_curve.length) {
             b.equity_curve[b.equity_curve.length - 1] = totEqC;
           }
@@ -3881,6 +3912,13 @@
         var st = b.stats;
         var te = b.trade_eval;
         var posRet = st.total_return_pct >= 0;
+        var cagrVal = (st.cagr_pct != null && isFinite(Number(st.cagr_pct))) ? Number(st.cagr_pct) : computeLiveBotCagrPct(b, it.k, st.final_usd);
+        var posCagr = cagrVal >= 0;
+        var cagrDays = st.sample_days != null ? Number(st.sample_days).toFixed(1) : (b.elapsed_days != null ? String(b.elapsed_days) : '');
+        var cagrShortSample = (st.annualization_reliable === false) || (b.elapsed_days != null && Number(b.elapsed_days) < 30);
+        var cagrTip = cagrShortSample
+          ? ('Tasa neta anualizada (CAGR) sobre ' + (cagrDays || '<30') + 'd (muestra < 30d en estabilización)')
+          : ('Tasa neta anualizada compuesta (CAGR) sobre ' + (cagrDays ? (cagrDays + 'd activos') : 'ventana activa'));
         var actCls = selectedBotKey === it.k ? ' active-bot' : '';
         var incepTxt = b.inception_utc ? b.inception_utc.replace(' UTC', 'Z') : 'Ciclo Activo';
         var daysTxt = b.elapsed_days ? (' (' + b.elapsed_days + 'd)') : '';
@@ -3898,6 +3936,7 @@
           '<div class="bot-metrics-strip">' +
             '<div><span class="bm-lbl">Patrimonio MTM</span><span class="bm-val">' + fmtUsd2(st.final_usd) + '</span></div>' +
             '<div><span class="bm-lbl">Retorno Neto</span><span class="bm-val" style="color:' + (posRet ? '#059669' : '#BE123C') + ';">' + (posRet ? '+' : '') + st.total_return_pct.toFixed(2) + '%</span></div>' +
+            '<div title="' + esc(cagrTip) + '"><span class="bm-lbl">Neto Anualizado</span><span class="bm-val" style="color:' + (posCagr ? '#059669' : '#BE123C') + ';">' + (posCagr ? '+' : '') + cagrVal.toFixed(2) + '%</span></div>' +
             '<div><span class="bm-lbl">Max Drawdown</span><span class="bm-val" style="color:#BE123C;">' + st.max_drawdown_pct.toFixed(2) + '%</span></div>' +
             '<div><span class="bm-lbl">Órdenes / PF</span><span class="bm-val">' + te.total_orders + ' &middot; ' + te.profit_factor.toFixed(2) + 'x</span></div>' +
           '</div>' +
