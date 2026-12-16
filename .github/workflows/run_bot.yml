@@ -2,7 +2,7 @@ name: Exec_Quant_MultiBot_Engine
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '0 6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,12 +23,12 @@ jobs:
 
     steps:
       - name: Clonar Repositorio (Credenciales aisladas)
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: true
 
       - name: Configurar Entorno Python 3.11
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
 
@@ -38,11 +38,9 @@ jobs:
           pip install --only-binary=:all: -r bot-trading-python/requirements.txt
 
       - name: Ejecutar Pruebas Automatizadas de Reglas y Motor Multi-Bot (KuCoin / OKX v5 / Bybit v5)
-        env:
-          RENDER_SYNC_URL: 'https://jbz-quant-crypto-multibot.onrender.com'
         run: |
           cd bot-trading-python
-          python -B main.py
+          RENDER_SYNC_URL='https://jbz-quant-crypto-multibot.onrender.com' python -B main.py
           python -B -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Compuerta de Integridad (Permitir solo JSON validados del motor)

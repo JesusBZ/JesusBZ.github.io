@@ -411,8 +411,9 @@ class TestQuantBotsRules(unittest.TestCase):
             self.assertLess(drift, 0.05, msg=f"Desviación MTM en {bk}: {drift}")
 
         orders_chrono = list(reversed(suite["ledger_chain"]["orders"]))
+        anchor_hash = suite["ledger_chain"].get("anchor_sha256") or suite["ledger_chain"]["genesis_sha256"]
         ok, vh, vb, errs = verify_orders_sha256_chain(
-            orders_chrono, suite["ledger_chain"]["genesis_sha256"], suite["ledger_chain"]["chain_root_sha256"]
+            orders_chrono, anchor_hash, suite["ledger_chain"]["chain_root_sha256"]
         )
         self.assertTrue(ok, msg=f"Fallo de verificación en JSON: {errs}")
         self.assertEqual(vh, len(orders_chrono))

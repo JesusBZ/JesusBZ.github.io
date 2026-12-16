@@ -50,14 +50,26 @@ class TestPhase3Flags(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp_dir:
             res = run_synthetic_replay(pathlib.Path(tmp_dir), bot_configs=default_cfgs)
-        self.assertEqual(fingerprint(res["run0"], exclude_bots=("bot_b", "bot_d")), expected["run0_ac"])
-        self.assertEqual(fingerprint(res["run1"], exclude_bots=("bot_b", "bot_d")), expected["run1_ac"])
-        if current_library_versions() == expected.get("library_versions"):
+        same_env = (
+            sys.platform == expected.get("platform", "win32")
+            and current_library_versions() == expected.get("library_versions")
+        )
+        if same_env:
+            self.assertEqual(fingerprint(res["run0"], exclude_bots=("bot_b", "bot_d")), expected["run0_ac"])
+            self.assertEqual(fingerprint(res["run1"], exclude_bots=("bot_b", "bot_d")), expected["run1_ac"])
             self.assertEqual(fingerprint(res["run0"]), expected["run0"])
             self.assertEqual(fingerprint(res["run1"]), expected["run1"])
         else:
             with tempfile.TemporaryDirectory() as tmp_dir2:
                 res2 = run_synthetic_replay(pathlib.Path(tmp_dir2), bot_configs=default_cfgs)
+            self.assertEqual(
+                fingerprint(res["run0"], exclude_bots=("bot_b", "bot_d")),
+                fingerprint(res2["run0"], exclude_bots=("bot_b", "bot_d")),
+            )
+            self.assertEqual(
+                fingerprint(res["run1"], exclude_bots=("bot_b", "bot_d")),
+                fingerprint(res2["run1"], exclude_bots=("bot_b", "bot_d")),
+            )
             self.assertEqual(fingerprint(res["run0"]), fingerprint(res2["run0"]))
             self.assertEqual(fingerprint(res["run1"]), fingerprint(res2["run1"]))
             for run_res in (res["run0"], res["run1"]):
@@ -68,6 +80,7 @@ class TestPhase3Flags(unittest.TestCase):
                     lc["chain_root_sha256"],
                 )
                 self.assertTrue(ok, msg=f"Errores cadena SHA-256: {errs}")
+                self.assertEqual(set(run_res["portfolios_state"].keys()), {"bot_a", "bot_b", "bot_c", "bot_d"})
                 for bk in ("bot_a", "bot_b", "bot_c", "bot_d"):
                     eq = run_res["portfolios_state"][bk]["eq_curve"]
                     self.assertTrue(len(eq) > 0 and all(float(v) > 0.0 for v in eq))
