@@ -2354,7 +2354,7 @@
           <div class="exec-playbook-card amber">
             <h4>3. Especialización por Horizonte: Microtrading, Diario y Futuros</h4>
             <p>
-              Cada algoritmo captura una fuente distinta de alfa técnico: <strong>Bot A</strong> opera impulsos <code>15m/1H</code> con RR neto &ge; 1.30, parcial 25% (+2.50&times; ATR) y trailing amplio; <strong>Bot B (1D)</strong> comprime la rotación con penalización <code>L1</code> y salida <em>Chandelier 2.30&times; ATR</em>; <strong>Bot C (SWAP)</strong> utiliza velas nativas <code>4H USDT-SWAP</code> con histéresis anti-whipsaw y carry 8h; y <strong>Bot D</strong> entrena su ensemble calibrado Platt sobre <strong>2,400 velas 4H</strong> protegido por compuerta Brier Skill.
+              Cada algoritmo captura una fuente distinta de alfa técnico: <strong>Bot A</strong> opera impulsos <code>15m/1H</code> con RR neto &ge; 1.30, ATR &ge; 0.68%, SL 2.25&times; ATR, parcial 50% (+1.60&times; ATR) y trailing 1.35&times; ATR; <strong>Bot B (1D)</strong> comprime la rotación con penalización <code>L1</code>, techo adaptativo 18%–92% y salida <em>Chandelier 2.30&times; ATR</em>; <strong>Bot C (SWAP)</strong> utiliza velas nativas <code>4H USDT-SWAP</code> con Escudo CPPI High-Water Mark (45% desde +$30), cortos exclusivos en tendencia bajista bajo <code>EMA200</code>, freno de rachas y veto de alta volatilidad; y <strong>Bot D</strong> entrena su ensemble sobre ventana estacionaria de <strong>960 velas 4H</strong> protegido por compuerta y guardia de promoción <code>Brier Skill &ge; -0.05</code>.
             </p>
           </div>
           <div class="exec-playbook-card crimson">
@@ -3083,9 +3083,9 @@
               var smTrail = (SUITE.signal_matrix_now && SUITE.signal_matrix_now[pos.coin]) || {};
               var atrTrail = Number(pos.atr || smTrail.atr14 || (curPx * 0.012));
               if (b.id === 'bot_a' && !pos.atr && smTrail.atr14) atrTrail = Number(smTrail.atr14) * 0.45;
-              var floorMult = (b.id === 'bot_a') ? 1.0055 : 1.0065;
-              var trailDist = (b.id === 'bot_a') ? 1.10 : 1.30;
-              var actMult = (b.id === 'bot_a') ? 1.05 : 1.25;
+              var floorMult = 1.0065;
+              var trailDist = (b.id === 'bot_a') ? 1.35 : 1.30;
+              var actMult = 1.25;
               if (atrTrail > 0 && curPx > Number(pos.entry_price) + actMult * atrTrail) {
                 var raisedSl = Math.max(
                   Number(pos.sl_price || 0),
@@ -3159,6 +3159,16 @@
             pos.unrealized_pnl_pct = pos.entry_price > 0 ? Number((signF * ((curPerp / pos.entry_price) - 1.0) * 100.0).toFixed(2)) : 0;
             unrealSum += upnl;
             grossNotional += notUsd;
+
+            var hitFutSl = pos.sl_price && ((signedQty > 0 && curPerp <= Number(pos.sl_price)) || (signedQty < 0 && curPerp >= Number(pos.sl_price)));
+            var hitFutTp = pos.tp_price && ((signedQty > 0 && curPerp >= Number(pos.tp_price)) || (signedQty < 0 && curPerp <= Number(pos.tp_price)));
+            if (Math.abs(signedQty) > 1e-8 && (hitFutSl || hitFutTp) && render24x7Connected && !window.__jbzRtThresholdSyncPending) {
+              window.__jbzRtThresholdSyncPending = true;
+              setTimeout(function() {
+                window.__jbzRtThresholdSyncPending = false;
+                syncBackendSuiteCycle();
+              }, 2500);
+            }
           });
 
           var totEqC = Number((Number(b.cash_usd || 0) + unrealSum).toFixed(2));

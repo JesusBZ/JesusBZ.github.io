@@ -349,6 +349,16 @@ class BotCConfig:
     exit_hysteresis: bool = False
     # Flag Opción A: usa velas nativas USDT-SWAP 4H para alinear indicadores de BOT C con el contrato operado.
     use_swap_candles: bool = False
+    # Flag Wave-2 (Escudo de Rentabilidad CPPI + Freno de Rachas + Régimen Short):
+    profit_shield: bool = False
+    cppi_activate_profit_pct: float = 0.030
+    cppi_lock_fraction: float = 0.45
+    cppi_min_scale: float = 0.60
+    cppi_cooldown_bars: int = 4
+    max_loss_streak: int = 4
+    streak_cooldown_bars: int = 6
+    multi_stop_cooldown_bars: int = 3
+    universal_sl_cooldown: bool = False
 
     def __post_init__(self) -> None:
         if self.slippage_mode not in ("none", "spread_half_plus"):
@@ -374,6 +384,8 @@ class BotDConfig:
     calibrate_probs: bool = False
     # Flag Opción A: compuerta defensiva por Brier Skill Score OOS (veta < -0.05; escala 0.65x en [-0.05, 0)).
     brier_skill_gate: bool = False
+    # Flag Wave-2: impide promover un retador con BSS < -0.05 sobre un campeón sano (BSS >= -0.05).
+    bss_promotion_guard: bool = False
 
     def __post_init__(self) -> None:
         if self.slippage_mode not in ("none", "spread_half_plus"):
@@ -1144,6 +1156,60 @@ def step_bot_b_daily(
     return wb, bull_b, macro_b
 
 
+def evaluate_bot_c_profit_shield(
+    pf_c: Dict[str, Any],
+    cur_eq: float,
+    base_cap: float,
+    bar_step: int,
+    cfg_c: BotCConfig = BotCConfig(),
+) -> Tuple[float, bool]:
+    """
+    Evalúa de forma causal el Escudo de Rentabilidad CPPI (High-Water Mark) y el freno de rachas de BOT C.
+    Retorna (entry_risk_scale, block_new_entries) aplicados exclusivamente a nuevas aperturas para evitar
+    churn por delta-rebalance sobre posiciones ganadoras ya abiertas.
+    """
+    if not cfg_c.profit_shield:
+        return 1.0, False
+
+    eq_now = max(1e-6, float(cur_eq))
+    b_cap = max(1e-6, float(base_cap))
+    hwm_prev = float(pf_c.get("profit_hwm_usd", max(b_cap, eq_now)) or max(b_cap, eq_now))
+    hwm = max(hwm_prev, eq_now)
+    pf_c["profit_hwm_usd"] = hwm
+
+    entry_scale = 1.0
+    block_new = False
+
+    streak_cd_until = int(pf_c.get("streak_cd_until_step", -1) or -1)
+    consec_losses = int(pf_c.get("consec_losses", 0) or 0)
+    warn_streak = max(1, int(cfg_c.max_loss_streak) - 1)
+    if int(bar_step) < streak_cd_until:
+        block_new = True
+    elif consec_losses >= warn_streak:
+        entry_scale = min(entry_scale, 0.55)
+
+    ratchet_cd_until = int(pf_c.get("ratchet_cd_until_step", -1) or -1)
+    peak_profit = hwm - b_cap
+    act_profit_usd = b_cap * max(0.005, float(cfg_c.cppi_activate_profit_pct))
+    if int(bar_step) < ratchet_cd_until:
+        block_new = True
+    elif peak_profit >= act_profit_usd:
+        lock_frac = float(np.clip(cfg_c.cppi_lock_fraction, 0.10, 0.90))
+        floor_eq = b_cap + lock_frac * peak_profit
+        if eq_now <= floor_eq:
+            pf_c["ratchet_cd_until_step"] = int(bar_step) + max(1, int(cfg_c.cppi_cooldown_bars))
+            # Re-anclar HWM al patrimonio actual (>= base_cap) para evitar bloqueo perpetuo post-pausa
+            pf_c["profit_hwm_usd"] = max(b_cap, eq_now)
+            block_new = True
+        else:
+            min_s = float(np.clip(cfg_c.cppi_min_scale, 0.25, 1.0))
+            cushion = (eq_now - floor_eq) / max(hwm - floor_eq, 1e-6)
+            cppi_scale = float(np.clip(min_s + (1.0 - min_s) * cushion, min_s, 1.0))
+            entry_scale = min(entry_scale, cppi_scale)
+
+    return (0.0 if block_new else round(float(entry_scale), 6)), bool(block_new)
+
+
 def step_bot_c_futures(
     px_v: np.ndarray,
     e21_v: np.ndarray,
@@ -1165,6 +1231,10 @@ def step_bot_c_futures(
     btc_corr_v: Optional[np.ndarray] = None,
     sl_atr_mult: float = 2.85,
     exit_hysteresis: bool = False,
+    e200_v: Optional[np.ndarray] = None,
+    profit_shield: bool = False,
+    entry_risk_scale: float = 1.0,
+    block_new_entries: bool = False,
 ) -> np.ndarray:
     """Calcula pesos direccionales (Largos > 0 y Cortos < 0) de BOT C dimensionados sobre stop real 2.85x ATR, carry 8h efectivo (550x), OI y tope <= 1.05x."""
     n_assets = len(px_v)
@@ -1273,6 +1343,25 @@ def step_bot_c_futures(
     gross_lev = float(np.sum(np.abs(wc)))
     if gross_lev > max_gross_leverage:
         wc *= max_gross_leverage / gross_lev
+
+    if profit_shield:
+        for j in range(n_assets):
+            was_open = prev_arr is not None and abs(prev_arr[j]) > 0.04 and (prev_arr[j] * wc[j] > 0.0)
+            if was_open:
+                continue
+            if regime_code == "ALTA_VOLATILIDAD":
+                wc[j] = 0.0
+            elif wc[j] < 0.0 and regime_code is not None and (
+                regime_code != "TENDENCIA_BAJISTA"
+                or (e200_v is not None and px_v[j] > float(e200_v[j]))
+                or adx_v[j] < 24.0
+                or mh_v[j] >= 0.0
+            ):
+                wc[j] = 0.0
+            elif wc[j] > 0.0 and regime_code == "MERCADO_LATERAL" and (adx_v[j] < 22.0 or mh_v[j] <= 0.0):
+                wc[j] = 0.0
+            if wc[j] != 0.0:
+                wc[j] = 0.0 if block_new_entries else (wc[j] * float(entry_risk_scale))
     return wc
 
 
@@ -1951,6 +2040,7 @@ def govern_champion_challenger(
     champion_bundle: Optional[Dict[str, Any]],
     challenger_bundle: Dict[str, Any],
     bar_tag: str,
+    min_challenger_bss: Optional[float] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Gobernanza Econométrica Walk-Forward OOS en igualdad de ventana de validación con ancla High-Water Mark."""
     ch = dict(challenger_bundle)
@@ -2002,6 +2092,13 @@ def govern_champion_challenger(
             and (chall_exp >= best_exp - 0.10)
         )
 
+    champ_bss = float(champion_bundle.get("oos_brier_skill_score", -1.0))
+    chall_bss = float(ch.get("oos_brier_skill_score", 0.0))
+    bss_blocked = False
+    if min_challenger_bss is not None and champ_bss >= float(min_challenger_bss) and chall_bss < float(min_challenger_bss):
+        promote = False
+        bss_blocked = True
+
     win_lbl = "misma ventana OOS" if same_window_ok else "validación OOS"
     if promote:
         new_ver = int(champion_bundle.get("version", 1)) + 1
@@ -2023,10 +2120,11 @@ def govern_champion_challenger(
     retained.setdefault("best_oos_brier", round(best_brier, 4))
     retained.setdefault("best_oos_expectancy_pct", round(best_exp, 3))
     cur_ver = int(retained.get("version", 1))
+    veto_suffix = f" · Veto BSS {chall_bss:+.4f} < {float(min_challenger_bss):+.2f}" if bss_blocked else ""
     decision = {
         "promoted": False,
         "active_version": cur_ver,
-        "reason": f"Especificación Rev. {cur_ver} confirmada en {win_lbl} (Candidato Brier {chall_brier:.4f} vs {champ_brier:.4f} · E[R] {chall_exp:+.3f}%)",
+        "reason": f"Especificación Rev. {cur_ver} confirmada en {win_lbl} (Candidato Brier {chall_brier:.4f} vs {champ_brier:.4f} · E[R] {chall_exp:+.3f}%{veto_suffix})",
         "bar_tag": bar_tag,
     }
     return retained, decision
@@ -2497,12 +2595,20 @@ def step_realtime_futures_protections(
                     tr_out["slippage_bps"] = sbps_val
                 pf_c["trades"].append(tr_out)
                 emitted.append(tr_out)
+                if cfg_c.profit_shield:
+                    if pnl_u < -0.05:
+                        pf_c["consec_losses"] = int(pf_c.get("consec_losses", 0) or 0) + 1
+                        if pf_c["consec_losses"] >= int(cfg_c.max_loss_streak):
+                            pf_c["streak_cd_until_step"] = int(pf_c.get("bar_step", 0) or 0) + int(cfg_c.streak_cooldown_bars)
+                            pf_c["consec_losses"] = 2
+                    elif pnl_u > 0.25:
+                        pf_c["consec_losses"] = 0
                 if hit_sl and not hit_tp and px_exec <= ep:
                     pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + cfg_c.sl_cooldown_bars
                     try:
                         pf_c.setdefault("sl_cooldown_until", {})[c] = {
                             "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=cfg_c.sl_cooldown_hours)).strftime("%Y-%m-%d %H:%M"),
-                            "dir": 1,
+                            "dir": 0 if cfg_c.universal_sl_cooldown else 1,
                         }
                     except Exception:
                         pass
@@ -2544,12 +2650,20 @@ def step_realtime_futures_protections(
                     tr_out["slippage_bps"] = sbps_val
                 pf_c["trades"].append(tr_out)
                 emitted.append(tr_out)
+                if cfg_c.profit_shield:
+                    if pnl_u < -0.05:
+                        pf_c["consec_losses"] = int(pf_c.get("consec_losses", 0) or 0) + 1
+                        if pf_c["consec_losses"] >= int(cfg_c.max_loss_streak):
+                            pf_c["streak_cd_until_step"] = int(pf_c.get("bar_step", 0) or 0) + int(cfg_c.streak_cooldown_bars)
+                            pf_c["consec_losses"] = 2
+                    elif pnl_u > 0.25:
+                        pf_c["consec_losses"] = 0
                 if hit_sl_s and not hit_tp_s and px_exec >= ep:
                     pf_c.setdefault("cooldown_step", {})[c] = int(pf_c.get("bar_step", 0)) + cfg_c.sl_cooldown_bars
                     try:
                         pf_c.setdefault("sl_cooldown_until", {})[c] = {
                             "until": (pd.Timestamp(now_ts_iso) + pd.Timedelta(hours=cfg_c.sl_cooldown_hours)).strftime("%Y-%m-%d %H:%M"),
-                            "dir": -1,
+                            "dir": 0 if cfg_c.universal_sl_cooldown else -1,
                         }
                     except Exception:
                         pass
@@ -2565,6 +2679,12 @@ def step_realtime_futures_protections(
                     cand_sl = min(sl_v if sl_v > 0.0 else ep * 1.10, ep * cfg_c.trail_floor_short, peak_c[c] + cfg_c.trail_dist_atr * atr_v)
                     if cand_sl > px * 1.002:
                         sl_c[c] = cand_sl
+
+    if cfg_c.profit_shield and sum(1 for t in emitted if "STOP-LOSS" in str(t.get("action", ""))) >= 2:
+        pf_c["streak_cd_until_step"] = max(
+            int(pf_c.get("streak_cd_until_step", -1) or -1),
+            int(pf_c.get("bar_step", 0) or 0) + int(cfg_c.multi_stop_cooldown_bars),
+        )
 
     return emitted
 

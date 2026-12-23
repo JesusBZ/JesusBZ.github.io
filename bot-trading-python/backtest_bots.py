@@ -725,6 +725,8 @@ def _run_bots_c_d(
     range_pos_4h = struct_4h["range_pos"]
     rsi_accel_4h = struct_4h["rsi_accel"]
     btc_rel_4h = struct_4h["btc_rel"]
+    btc_corr_4h = struct_4h["btc_corr"]
+    ema200_4h = close_4h.ewm(span=200, min_periods=1, adjust=False).mean()
     tb_labels_4h, tb_rets_4h = compute_triple_barrier_labels(
         close_4h, high_4h, low_4h, atr_4h, horizon=6, tp_atr_mult=2.40, sl_atr_mult=1.45, roundtrip_fee=SETTINGS.spot_fee_rate * 2.0
     )
@@ -769,7 +771,8 @@ def _run_bots_c_d(
     purge_val = 6 * max(1, len(coins))
 
     def _fit_champ(up_to_bar: int, prev_champ: Optional[Dict[str, Any]], tag: str) -> Dict[str, Any]:
-        s_b = max(205, up_to_bar - 600)
+        win_bars_d = max(600, int(eff_cfg_d.train_max_rows) // max(1, len(coins)))
+        s_b = max(205, up_to_bar - win_bars_d)
         e_b = max(s_b + 1, up_to_bar - 7)
         x_flat = feat_tensor_4h[s_b:e_b].reshape(-1, feat_tensor_4h.shape[-1])
         yc_flat = lbl_np_4h[s_b:e_b].reshape(-1)
@@ -780,7 +783,8 @@ def _run_bots_c_d(
             x_flat[valid_m][-lim_r:], yc_flat[valid_m].astype(int)[-lim_r:], yr_flat[valid_m][-lim_r:],
             purge_samples=purge_val, seed=101, calibrate=bool(eff_cfg_d.calibrate_probs),
         )
-        champ, _ = govern_champion_challenger(prev_champ, chall, tag)
+        min_bss_gov = -0.05 if eff_cfg_d.bss_promotion_guard else None
+        champ, _ = govern_champion_challenger(prev_champ, chall, tag, min_challenger_bss=min_bss_gov)
         return champ
 
     champ_d = _fit_champ(eval_start, None, anchor_ts.strftime("%Y-%m-%d %H:%M"))
@@ -816,7 +820,8 @@ def _run_bots_c_d(
             ema21_4h, ema55_4h, roc24_4h, macd_h_4h, bb_pctb_4h,
             adx_4h, pdi_4h, mdi_4h, atr_4h, vol_rel_4h, fr_vec,
             oi_vol_ratio_vec=None, obv_4h=obv_4h, regime_series_4h=reg_series_4h,
-            gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map, open_4h=open_4h, cfg_c=eff_cfg_c,
+            gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
+            btc_corr_4h=btc_corr_4h, open_4h=open_4h, cfg_c=eff_cfg_c, ema200_4h=ema200_4h,
         )
         inv_c.append(any(abs(float(pf_c["units"][c])) > 1e-8 for c in coins))
 

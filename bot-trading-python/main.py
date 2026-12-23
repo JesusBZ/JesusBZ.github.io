@@ -108,6 +108,7 @@ from src.strategies.quant_bots_rules import (
     compute_side_slippage_bps,
     compute_triple_barrier_labels,
     detect_market_regimes_gmm,
+    evaluate_bot_c_profit_shield,
     evaluate_bot_d_exit_decision,
     evaluate_risk_gatekeeper,
     extract_ta_features_row,
@@ -192,12 +193,11 @@ PHASE3_WAVE1_FLAGS: Tuple[str, ...] = (
     "slippage_b",
     "slippage_c",
     "slippage_d",
-    "tune_bot_a",
+    "tune_bot_a_v2",
     "exit_hysteresis_c",
     "swap_candles_c",
-    "option_a_4h",
-    "calibrate_probs",
-    "brier_skill_gate",
+    "profit_shield_c",
+    "tune_bot_d_v2",
 )
 
 
@@ -261,10 +261,41 @@ def _build_bot_configs_from_flags(names: Iterable[str]) -> Dict[str, Any]:
                 min_adx_1h_trend=22.0,
                 min_vol_rel_trend=1.18,
             )
+        elif tok == "tune_bot_a_v2":
+            gate = replace(gate, use_net_rr=True, net_rr_min=1.30)
+            cfg_a = replace(
+                cfg_a,
+                asymmetric_exit_tuning=True,
+                sl_atr_mult=2.25,
+                tp_atr_mult=3.80,
+                partial_tp_atr=1.60,
+                partial_tp_frac=0.50,
+                trail_activate_atr=1.25,
+                trail_dist_atr=1.35,
+                min_atr_pct=0.0068,
+                min_adx_1h_trend=23.0,
+                min_vol_rel_trend=1.22,
+            )
         elif tok == "exit_hysteresis_c":
             cfg_c = replace(cfg_c, exit_hysteresis=True)
         elif tok == "swap_candles_c":
             cfg_c = replace(cfg_c, use_swap_candles=True)
+        elif tok == "profit_shield_c":
+            cfg_c = replace(
+                cfg_c,
+                profit_shield=True,
+                universal_sl_cooldown=True,
+                sl_cooldown_hours=12,
+            )
+        elif tok == "tune_bot_d_v2":
+            cfg_d = replace(
+                cfg_d,
+                fetch_bars_4h=960,
+                train_max_rows=4800,
+                calibrate_probs=False,
+                brier_skill_gate=True,
+                bss_promotion_guard=True,
+            )
         elif tok == "portfolio_governor":
             gate = replace(gate, portfolio_governor_enabled=True, max_abs_beta=0.60)
         elif tok == "replay_oi_filter":
@@ -1095,8 +1126,10 @@ def _step_bot_c_closed_bar(
     cfg_c: BotCConfig = BotCConfig(),
     allow_long_entries: bool = True,
     allow_short_entries: bool = True,
+    ema200_4h: Optional[pd.DataFrame] = None,
 ) -> List[Dict[str, Any]]:
     emitted: List[Dict[str, Any]] = []
+    trades_len_start = len(pf_c["trades"])
     ts = close_4h.index[idx_i]
     ts_str_c = ts.strftime("%Y-%m-%d %H:%M")
     prev_ts = close_4h.index[idx_i - 1]
@@ -1277,6 +1310,17 @@ def _step_bot_c_closed_bar(
         )
         daily_halt_c = bool(pf_c.get("circuit_halted_day", False)) or gate_c.get("veto_code") == "DAILY_LOSS_LIMIT"
 
+        base_cap_c = float(pf_c["eq_curve"][0]) if pf_c.get("eq_curve") else 1000.0
+        entry_scale_c, block_new_c = evaluate_bot_c_profit_shield(
+            pf_c, prev_eq_c, base_cap_c, bar_step, cfg_c=cfg_c,
+        )
+        e200_vec: Optional[np.ndarray] = None
+        if cfg_c.profit_shield:
+            if ema200_4h is not None and prev_ts in ema200_4h.index:
+                e200_vec = ema200_4h.loc[prev_ts].values
+            else:
+                e200_vec = close_4h.iloc[:idx_i].ewm(span=200, min_periods=1, adjust=False).mean().iloc[-1].values
+
         btc_corr_vec = btc_corr_4h.loc[prev_ts].values if (btc_corr_4h is not None and prev_ts in btc_corr_4h.index) else None
         wc = step_bot_c_futures(
             px_v, e21_v, e55_v, r24_v, mh_v, pb_v, adx_v, pdi_v, mdi_v, atr_v,
@@ -1287,7 +1331,12 @@ def _step_bot_c_closed_bar(
             obv_v=obv_v,
             regime_code=reg_code_c,
             btc_corr_v=btc_corr_vec,
+            sl_atr_mult=cfg_c.sl_atr_mult,
             exit_hysteresis=cfg_c.exit_hysteresis,
+            e200_v=e200_vec,
+            profit_shield=cfg_c.profit_shield,
+            entry_risk_scale=entry_scale_c,
+            block_new_entries=block_new_c,
         )
         if dd_guard_c["halted"]:
             wc = np.zeros(len(coins))
@@ -1303,10 +1352,12 @@ def _step_bot_c_closed_bar(
             for j, c in enumerate(coins):
                 cd_info = sl_cd_until.get(c)
                 dir_cand = 1 if wc[j] > 1e-9 else (-1 if wc[j] < -1e-9 else 0)
+                cd_dir = int(cd_info.get("dir", 0)) if isinstance(cd_info, dict) else 0
                 rt_cd_active = (
                     isinstance(cd_info, dict)
                     and str(cd_info.get("until", "")) > ts_str_c
-                    and int(cd_info.get("dir", 0)) == dir_cand
+                    and dir_cand != 0
+                    and (cd_dir == 0 or cfg_c.universal_sl_cooldown or cd_dir == dir_cand)
                 )
                 if (bar_step < int(cooldown_step.get(c, -1)) or rt_cd_active) and abs(float(units_c[c])) <= 1e-9:
                     continue
@@ -1326,7 +1377,7 @@ def _step_bot_c_closed_bar(
                         sign_s = 1.0 if float(units_c[c]) > 0 else -1.0
                         if delta_notional * float(units_c[c]) > 0:
                             allow_add_c = allow_long_entries if sign_s > 0 else allow_short_entries
-                            if not allow_add_c or not gate_c["approved"] or daily_halt_c:
+                            if not allow_add_c or not gate_c["approved"] or daily_halt_c or (cfg_c.profit_shield and block_new_c):
                                 continue
                             side_add = "BUY" if sign_s > 0 else "SHORT"
                             px_exec = apply_adverse_slippage(px_base, side_add, sp_c_c, cfg_c.slippage_extra_bps, cfg_c.slippage_mode)
@@ -1432,7 +1483,7 @@ def _step_bot_c_closed_bar(
                         emitted.append(tr_cls)
 
                     allow_open_c = allow_long_entries if target_notional > 0 else allow_short_entries
-                    if allow_open_c and abs(target_notional) >= max(36.0, 42.0 * (eq_ref / 1000.0)) and gate_c["approved"] and not daily_halt_c and not rt_cd_active:
+                    if allow_open_c and abs(target_notional) >= max(36.0, 42.0 * (eq_ref / 1000.0)) and gate_c["approved"] and not daily_halt_c and not rt_cd_active and not (cfg_c.profit_shield and block_new_c):
                         side_open = "BUY" if target_notional > 0 else "SHORT"
                         px_opn = apply_adverse_slippage(px_base, side_open, sp_c_c, cfg_c.slippage_extra_bps, cfg_c.slippage_mode)
                         px_opn_out, lo_opn_out, hi_opn_out = _bar_bounds_for_exec(b_lo, b_hi, px_opn, slip_active_c)
@@ -1465,6 +1516,27 @@ def _step_bot_c_closed_bar(
                             tr_opn["slippage_bps"] = round(sbps_c_c, 3)
                         pf_c["trades"].append(tr_opn)
                         emitted.append(tr_opn)
+
+    if cfg_c.profit_shield:
+        stops_bar_c = 0
+        for tr_new_c in pf_c["trades"][trades_len_start:]:
+            rp_c = tr_new_c.get("realized_pnl_usd")
+            if rp_c is not None:
+                act_str_c = str(tr_new_c.get("action", ""))
+                if "STOP-LOSS" in act_str_c:
+                    stops_bar_c += 1
+                if float(rp_c) < -0.05 and act_str_c != "REDUCCIÓN PARCIAL SWAP":
+                    pf_c["consec_losses"] = int(pf_c.get("consec_losses", 0) or 0) + 1
+                    if pf_c["consec_losses"] >= int(cfg_c.max_loss_streak):
+                        pf_c["streak_cd_until_step"] = bar_step + int(cfg_c.streak_cooldown_bars)
+                        pf_c["consec_losses"] = 2
+                elif float(rp_c) > 0.25:
+                    pf_c["consec_losses"] = 0
+        if stops_bar_c >= 2:
+            pf_c["streak_cd_until_step"] = max(
+                int(pf_c.get("streak_cd_until_step", -1) or -1),
+                bar_step + int(cfg_c.multi_stop_cooldown_bars),
+            )
 
     pf_c["realized_cash_c"] = realized_cash_c
     cur_eq_c, _, _ = calc_futures_account_state(units_c, entry_c, realized_cash_c, close_4h.loc[ts].to_dict())
@@ -1865,9 +1937,12 @@ def _sanitize_portfolio_for_json(pf: Dict[str, Any], coins: List[str]) -> Dict[s
             for c in coins
             if isinstance(out["sl_cooldown_until"].get(c), dict)
         }
-    for num_key in ("cash_usd", "realized_cash_c", "fees_cum", "day_anchor_eq"):
+    for num_key in ("cash_usd", "realized_cash_c", "fees_cum", "day_anchor_eq", "profit_hwm_usd"):
         if num_key in out and out[num_key] is not None:
             out[num_key] = round(float(out[num_key]), 6)
+    for int_key in ("consec_losses", "streak_cd_until_step", "ratchet_cd_until_step"):
+        if int_key in out and out[int_key] is not None:
+            out[int_key] = int(out[int_key])
     dates = list(out.get("dates") or [])
     eq_c = [round(float(x), 4) for x in (out.get("eq_curve") or [])]
     rets = [round(float(x), 8) for x in (out.get("rets") or [])]
@@ -1965,6 +2040,7 @@ def _compute_4h_indicator_bundle(
     ema9_df = close_df.ewm(span=9, adjust=False).mean()
     ema21_df = close_df.ewm(span=21, adjust=False).mean()
     ema55_df = close_df.ewm(span=55, adjust=False).mean()
+    ema200_df = close_df.ewm(span=200, min_periods=1, adjust=False).mean()
     roc12_df = (close_df.pct_change(12) * 100.0).fillna(0.0)
     roc24_df = (close_df.pct_change(24) * 100.0).fillna(0.0)
     macd_h_df = pd.DataFrame({c: compute_macd_pct(close_df[c])[2] for c in coins})
@@ -1992,7 +2068,7 @@ def _compute_4h_indicator_bundle(
     bundle: Dict[str, Any] = {
         "close_4h": close_df, "open_4h": open_df, "high_4h": high_df, "low_4h": low_df,
         "vol_rel_4h": vol_rel_df, "atr_4h": atr_df, "rsi_4h": rsi_df, "stoch_4h": stoch_df,
-        "ema9_4h": ema9_df, "ema21_4h": ema21_df, "ema55_4h": ema55_df,
+        "ema9_4h": ema9_df, "ema21_4h": ema21_df, "ema55_4h": ema55_df, "ema200_4h": ema200_df,
         "roc12_4h": roc12_df, "roc24_4h": roc24_df, "macd_h_4h": macd_h_df,
         "bb_pctb_4h": bb_pctb_df, "bb_bw_4h": bb_bw_df,
         "adx_4h": adx_df, "pdi_4h": pdi_df, "mdi_4h": mdi_df,
@@ -2313,6 +2389,7 @@ def run_four_algorithmic_bots(
     atr_4h_c = ind_4h_c["atr_4h"]
     ema21_4h_c = ind_4h_c["ema21_4h"]
     ema55_4h_c = ind_4h_c["ema55_4h"]
+    ema200_4h_c = ind_4h_c["ema200_4h"]
     roc24_4h_c = ind_4h_c["roc24_4h"]
     macd_h_4h_c = ind_4h_c["macd_h_4h"]
     bb_pctb_4h_c = ind_4h_c["bb_pctb_4h"]
@@ -2468,6 +2545,7 @@ def run_four_algorithmic_bots(
     ret_np_4h = tb_rets_4h.to_numpy(dtype=float)
 
     calibrate_d = bool(cfg_d.calibrate_probs)
+    min_bss_gov = -0.05 if cfg_d.bss_promotion_guard else None
 
     def _slice_xy_4h(s_bar: int, e_bar: int, max_rows: Optional[int] = None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         lim_rows = int(cfg_d.train_max_rows) if max_rows is None else int(max_rows)
@@ -2487,7 +2565,7 @@ def run_four_algorithmic_bots(
             pend_key = cache_bucket.pop("ens_4h_pending_key", ens_cache_key)
             try:
                 chall_bg = fut_ml.result()
-                live_champ_bundle, live_gov_decision = govern_champion_challenger(prev_champ, chall_bg, pend_key[0])
+                live_champ_bundle, live_gov_decision = govern_champion_challenger(prev_champ, chall_bg, pend_key[0], min_challenger_bss=min_bss_gov)
                 cache_bucket["ens_4h_key"] = pend_key
                 cache_bucket["ens_4h_models"] = (live_champ_bundle, live_gov_decision)
                 prev_champ = live_champ_bundle
@@ -2517,7 +2595,7 @@ def run_four_algorithmic_bots(
         challenger_bundle = fit_supervised_3class_ensemble(
             X_tr_4h, yc_tr_4h, yr_tr_4h, purge_samples=purge_samples_4h, seed=101, calibrate=calibrate_d,
         )
-        live_champ_bundle, live_gov_decision = govern_champion_challenger(None, challenger_bundle, key_4h)
+        live_champ_bundle, live_gov_decision = govern_champion_challenger(None, challenger_bundle, key_4h, min_challenger_bss=min_bss_gov)
         disk_gov = ((disk_state.get("portfolios") or {}).get("bot_d") or {}).get("gov_meta")
         if isinstance(disk_gov, dict) and int(disk_gov.get("version", 0)) >= 1:
             live_champ_bundle["version"] = int(disk_gov["version"])
@@ -2695,7 +2773,7 @@ def run_four_algorithmic_bots(
                 oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h_c, regime_series_4h=reg_series_4h_c,
                 gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
                 cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h_c,
-                open_4h=open_4h_c, cfg_c=cfg_c,
+                open_4h=open_4h_c, cfg_c=cfg_c, ema200_4h=ema200_4h_c,
             )
         _mark_forward_start(pf_new)
         return pf_new
@@ -2707,7 +2785,7 @@ def run_four_algorithmic_bots(
         champ_d = fit_supervised_3class_ensemble(
             X_d_hist, yc_d_hist, yr_d_hist, purge_samples=purge_samples_4h, seed=101, calibrate=calibrate_d,
         )
-        champ_d, gov_d = govern_champion_challenger(None, champ_d, close_4h.index[eval_start_4h - 1].strftime("%Y-%m-%d %H:%M"))
+        champ_d, gov_d = govern_champion_challenger(None, champ_d, close_4h.index[eval_start_4h - 1].strftime("%Y-%m-%d %H:%M"), min_challenger_bss=min_bss_gov)
         pf_new: Dict[str, Any] = {
             "inception_utc": anchor_4h_ts.strftime("%Y-%m-%d %H:%M UTC"),
             "last_closed_bar": anchor_4h_ts.strftime("%Y-%m-%d %H:%M"),
@@ -2749,7 +2827,7 @@ def run_four_algorithmic_bots(
                 chall_i = fit_supervised_3class_ensemble(
                     X_inc, yc_inc, yr_inc, purge_samples=purge_samples_4h, seed=101, calibrate=calibrate_d,
                 )
-                champ_d, gov_d = govern_champion_challenger(champ_d, chall_i, close_4h.index[idx_i - 1].strftime("%Y-%m-%d %H:%M"))
+                champ_d, gov_d = govern_champion_challenger(champ_d, chall_i, close_4h.index[idx_i - 1].strftime("%Y-%m-%d %H:%M"), min_challenger_bss=min_bss_gov)
                 pf_new["gov_meta"] = {
                     "version": int(champ_d.get("version", 1)),
                     "oos_brier_score": champ_d.get("oos_brier_score", 0.0),
@@ -3075,6 +3153,7 @@ def run_four_algorithmic_bots(
                 open_4h=open_4h_c, cfg_c=cfg_c,
                 allow_long_entries=inc_allow_long,
                 allow_short_entries=inc_allow_short,
+                ema200_4h=ema200_4h_c,
             )
             for tr_new in em_c:
                 inc_new_orders.append(_enrich_order_meta(tr_new, pf_c["inception_utc"], pf_c["eq_curve"][-1]))
@@ -3804,8 +3883,8 @@ def run_four_algorithmic_bots(
             "inception_utc": inception_map["bot_a"],
             "elapsed_days": elapsed_days_map["bot_a"],
             "latest_order": latest_order_by_bot.get("bot_a"),
-            "methodology": "Velas 15m + Filtro 1H + Modelo GMM 4 Regímenes (EMA 9/21/55, ADX >= 22, ATR >= 0.48%, OBV, distancia EMA200, %B, MACD, Volumen >= 1.18x) + Gatekeeper RR Neto",
-            "risk_profile": "Presupuesto Dinámico Asimétrico (Taker+Slippage 0.12% · RR Neto >= 1.30 · Riesgo 0.25%–0.55%/orden · Spread <= 12 bps · Parcial 25% a 2.50x ATR · SL 2.00x ATR · Trailing 1.60x ATR desde +1.75x ATR · Límite DD -8.5%)",
+            "methodology": "Velas 15m + Filtro 1H + Modelo GMM 4 Regímenes (EMA 9/21/55, ADX >= 23, ATR >= 0.68%, OBV, distancia EMA200, %B, MACD, Volumen >= 1.22x) + Gatekeeper RR Neto",
+            "risk_profile": "Presupuesto Dinámico Asimétrico v2 (Taker+Slippage 0.12% · RR Neto >= 1.30 · Riesgo 0.25%–0.55%/orden · Spread <= 12 bps · Parcial 50% a 1.60x ATR · SL 2.25x ATR · TP 3.80x ATR · Trailing 1.35x ATR desde +1.25x ATR · Límite DD -8.5%)",
             "cash_usd": round(cash_a, 4),
             "fees_paid_usd": round(fees_cum_a, 2),
             "is_futures": False,
@@ -3824,7 +3903,7 @@ def run_four_algorithmic_bots(
             "elapsed_days": elapsed_days_map["bot_b"],
             "latest_order": latest_order_by_bot.get("bot_b"),
             "methodology": "Canal SMA 20 / EMA 50 + OBV + Fuerza Relativa BTC + Markowitz SLSQP / GJR-GARCH con techo adaptativo GMM y salida Chandelier ATR",
-            "risk_profile": "Sistemático Adaptativo (Tope 34%/activo · Techo exposición 24%–92% según Régimen GMM · Histéresis L1 >= 16% · Chandelier 2.30x ATR)",
+            "risk_profile": "Sistemático Adaptativo (Tope 34%/activo · Techo exposición 18%–92% según Régimen GMM · Histéresis L1 >= 16% · Chandelier 2.30x ATR)",
             "cash_usd": round(cash_b, 4),
             "fees_paid_usd": round(fees_cum_b, 2),
             "is_futures": False,
@@ -3842,8 +3921,8 @@ def run_four_algorithmic_bots(
             "inception_utc": inception_map["bot_c"],
             "elapsed_days": elapsed_days_map["bot_c"],
             "latest_order": latest_order_by_bot.get("bot_c"),
-            "methodology": "Velas Nativas 4H USDT-SWAP + EMA 21/55 + Histéresis de Salida + Bollinger + ROC(24) + ADX/DI + Carry Funding 8h + Open Interest SWAP + OBV",
-            "risk_profile": "Direccional Cubierto SWAP (Largos/Cortos · Slippage Explícito · Histéresis Anti-Whipsaw · Bruto <= 0.70x · SL 2.85x ATR · Trailing 1.95x ATR)",
+            "methodology": "Velas Nativas 4H USDT-SWAP + EMA 21/55/200 + Histéresis de Salida + Bollinger + ROC(24) + ADX/DI + Carry Funding 8h + Open Interest SWAP + OBV",
+            "risk_profile": "Escudo CPPI High-Water Mark (Retención 45% desde +$30 · Freno 4 pérdidas/multi-stop · Cortos solo en Tendencia Bajista <= EMA200 · Veto Alta Volatilidad · Cooldown bidireccional 12h · Bruto <= 0.70x · SL 2.85x ATR)",
             "cash_usd": round(realized_cash_c, 4),
             "fees_paid_usd": round(fees_cum_c, 2),
             "is_futures": True,
@@ -3861,8 +3940,8 @@ def run_four_algorithmic_bots(
             "inception_utc": inception_map["bot_d"],
             "elapsed_days": elapsed_days_map["bot_d"],
             "latest_order": latest_order_by_bot.get("bot_d"),
-            "methodology": "Ensamble Multiclase Calibrado Platt OOS (44% HistGradientBoosting + 26% MLP(32,16) + 15% Logit L2 + 15% Prior GMM) sobre 2,400 velas 4H (~14,400 muestras) con Triple-Barrera y Compuerta Brier Skill",
-            "risk_profile": "Control Pre-Ejecución y Compuerta Brier Skill (Veto si BSS < -0.05 · Escala 0.65x si BSS < 0 · Riesgo 0.25%–0.55%/orden · Reserva >= 25% USDT · Parcial 45% a 1.35x ATR · TP 2.40x ATR · Trailing 1.30x ATR)",
+            "methodology": "Ensamble Multiclase Estacionario (44% HistGradientBoosting + 26% MLP(32,16) + 15% Logit L2 + 15% Prior GMM) sobre 960 velas 4H (~4,800 muestras) con Triple-Barrera, Compuerta y Guardia de Promoción BSS >= -0.05",
+            "risk_profile": "Control Pre-Ejecución y Guardia BSS (Veto si BSS < -0.05 · No promueve retador degradado · Escala 0.65x si BSS < 0 · Riesgo 0.25%–0.55%/orden · Reserva >= 25% USDT · Parcial 45% a 1.35x ATR · TP 2.40x ATR · Trailing 1.30x ATR)",
             "cash_usd": round(cash_d, 4),
             "fees_paid_usd": round(fees_cum_d, 2),
             "is_futures": False,
