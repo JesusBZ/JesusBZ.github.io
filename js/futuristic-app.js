@@ -66,117 +66,164 @@
   // 2. Cinematographic Hero Showcase Slider
   // =========================================================================
   function initHeroSlider() {
-    const slides = document.querySelectorAll('.showcase-slide');
-    const progressPills = document.querySelectorAll('.progress-pill-track');
+    const slides = Array.from(document.querySelectorAll('.showcase-slide'));
+    const progressPills = Array.from(document.querySelectorAll('.progress-pill-track'));
     const prevBtn = document.getElementById('sliderPrevBtn');
     const nextBtn = document.getElementById('sliderNextBtn');
     const sliderContainer = document.getElementById('showcaseSlider');
+    if (!slides.length || !progressPills.length || !sliderContainer) return;
 
-    if (slides.length === 0 || progressPills.length === 0) return;
-
-    let currentSlide = 0;
     const totalSlides = slides.length;
-    const slideDuration = 6000;
-    let slideTimer = null;
-    let progressInterval = null;
-    let progressStartTime = 0;
-    let isPaused = false;
+    const SLIDE_MS = 6500;
+    const TRANSITION_MS = 1200;
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const canHover = window.matchMedia && window.matchMedia('(hover: hover)').matches;
+    const fills = progressPills.map((p) => p.querySelector('.progress-pill-fill'));
+    const leaveTimers = new Array(totalSlides).fill(null);
+    let currentSlide = Math.max(0, slides.findIndex((s) => s.classList.contains('active')));
+    let elapsed = 0;
+    let lastTs = 0;
+    let rafId = null;
+    let hoverPaused = false;
+    let inView = true;
+    let switching = false;
+    let fxTimer = null;
 
-    function showSlide(index) {
-      if (index >= totalSlides) index = 0;
-      if (index < 0) index = totalSlides - 1;
+    const idle = (cb) => (window.requestIdleCallback ? window.requestIdleCallback(cb, { timeout: 2500 }) : setTimeout(cb, 600));
 
-      slides.forEach((s, i) => {
-        if (i === index) {
-          s.classList.add('active');
-        } else {
-          s.classList.remove('active');
-        }
-      });
+    function decodeSlideImage(idx) {
+      const img = slides[idx] && slides[idx].querySelector('img');
+      if (!img) return Promise.resolve();
+      if (img.loading === 'lazy') img.loading = 'eager';
+      const doDecode = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve());
+      if (img.complete && img.naturalWidth > 0) return doDecode();
+      return new Promise((resolve) => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+      }).then(doDecode);
+    }
 
+    function withTimeout(promise, ms) {
+      return Promise.race([promise, new Promise((r) => setTimeout(r, ms))]);
+    }
+
+    function paintPills(index, activeFrac) {
       progressPills.forEach((p, i) => {
-        const fill = p.querySelector('.progress-pill-fill');
-        p.classList.remove('active', 'completed');
-        if (fill) fill.style.width = '0%';
-
-        if (i < index) {
-          p.classList.add('completed');
-          if (fill) fill.style.width = '100%';
-        } else if (i === index) {
-          p.classList.add('active');
-        }
+        p.classList.toggle('completed', i < index);
+        p.classList.toggle('active', i === index);
+        const f = fills[i];
+        if (f) f.style.transform = 'scaleX(' + (i < index ? 1 : (i === index ? activeFrac : 0)) + ')';
       });
+    }
 
+    function triggerTransitionFx() {
+      if (prefersReduced) return;
+      sliderContainer.classList.remove('is-transitioning');
+      void sliderContainer.offsetWidth;
+      sliderContainer.classList.add('is-transitioning');
+      clearTimeout(fxTimer);
+      fxTimer = setTimeout(() => sliderContainer.classList.remove('is-transitioning'), TRANSITION_MS + 150);
+    }
+
+    function applySlide(index) {
+      const prev = currentSlide;
+      if (index === prev) return;
+      const prevEl = slides[prev];
+      const nextEl = slides[index];
+      clearTimeout(leaveTimers[index]);
+      nextEl.classList.remove('is-leaving');
+      if (prevEl) {
+        prevEl.classList.add('is-leaving');
+        prevEl.classList.remove('active');
+        clearTimeout(leaveTimers[prev]);
+        leaveTimers[prev] = setTimeout(() => prevEl.classList.remove('is-leaving'), TRANSITION_MS + 80);
+      }
+      nextEl.classList.add('active');
       currentSlide = index;
-      startProgress();
+      elapsed = 0;
+      paintPills(index, 0);
+      triggerTransitionFx();
+      try {
+        window.dispatchEvent(new CustomEvent('jbz:hero-slide', { detail: { index: index } }));
+      } catch (e) {}
+      decodeSlideImage((index + 1) % totalSlides);
     }
 
-    function startProgress() {
-      clearInterval(progressInterval);
-      clearTimeout(slideTimer);
-      if (isPaused) return;
-
-      progressStartTime = Date.now();
-      const currentFill = progressPills[currentSlide]?.querySelector('.progress-pill-fill');
-
-      progressInterval = setInterval(() => {
-        if (isPaused) return;
-        const elapsed = Date.now() - progressStartTime;
-        const pct = Math.min((elapsed / slideDuration) * 100, 100);
-        if (currentFill) currentFill.style.width = `${pct}%`;
-
-        if (elapsed >= slideDuration) {
-          clearInterval(progressInterval);
-          showSlide(currentSlide + 1);
-        }
-      }, 50);
-    }
-
-    if (prevBtn) {
-      prevBtn.addEventListener('click', () => {
-        showSlide(currentSlide - 1);
+    function goTo(index) {
+      const target = ((index % totalSlides) + totalSlides) % totalSlides;
+      if (target === currentSlide || switching) return;
+      switching = true;
+      withTimeout(decodeSlideImage(target), 380).then(() => {
+        switching = false;
+        applySlide(target);
       });
     }
 
-    if (nextBtn) {
-      nextBtn.addEventListener('click', () => {
-        showSlide(currentSlide + 1);
-      });
+    function isRunning() {
+      return !hoverPaused && inView && !document.hidden;
     }
 
-    progressPills.forEach((pill, idx) => {
-      pill.addEventListener('click', () => {
-        showSlide(idx);
-      });
-    });
-
-    if (sliderContainer) {
-      sliderContainer.addEventListener('mouseenter', () => { isPaused = true; });
-      sliderContainer.addEventListener('mouseleave', () => {
-        if (isPaused) {
-          isPaused = false;
-          startProgress();
-        }
-      });
-
-      // Touch swipe support
-      let touchStartX = 0;
-      let touchEndX = 0;
-      sliderContainer.addEventListener('touchstart', (e) => {
-        touchStartX = e.changedTouches[0].screenX;
-      }, { passive: true });
-
-      sliderContainer.addEventListener('touchend', (e) => {
-        touchEndX = e.changedTouches[0].screenX;
-        if (touchStartX - touchEndX > 50) {
-          showSlide(currentSlide + 1);
-        } else if (touchEndX - touchStartX > 50) {
-          showSlide(currentSlide - 1);
-        }
-      }, { passive: true });
+    function tick(ts) {
+      rafId = null;
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(100, ts - lastTs);
+      lastTs = ts;
+      if (isRunning() && !switching) {
+        elapsed += dt;
+        const f = fills[currentSlide];
+        if (f) f.style.transform = 'scaleX(' + Math.min(1, elapsed / SLIDE_MS).toFixed(4) + ')';
+        if (elapsed >= SLIDE_MS) goTo(currentSlide + 1);
+      }
+      if (isRunning()) rafId = requestAnimationFrame(tick);
     }
 
-    showSlide(0);
+    function ensureLoop() {
+      if (rafId === null && isRunning()) {
+        lastTs = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    if (prevBtn) prevBtn.addEventListener('click', () => goTo(currentSlide - 1));
+    if (nextBtn) nextBtn.addEventListener('click', () => goTo(currentSlide + 1));
+    progressPills.forEach((pill, idx) => pill.addEventListener('click', () => goTo(idx)));
+
+    if (canHover) {
+      sliderContainer.addEventListener('mouseenter', () => { hoverPaused = true; });
+      sliderContainer.addEventListener('mouseleave', () => { hoverPaused = false; ensureLoop(); });
+    }
+
+    let touchStartX = 0;
+    let touchStartY = 0;
+    sliderContainer.addEventListener('touchstart', (e) => {
+      touchStartX = e.changedTouches[0].screenX;
+      touchStartY = e.changedTouches[0].screenY;
+    }, { passive: true });
+    sliderContainer.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].screenX - touchStartX;
+      const dy = e.changedTouches[0].screenY - touchStartY;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) goTo(currentSlide + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+
+    if (window.IntersectionObserver) {
+      new IntersectionObserver((entries) => {
+        inView = !!(entries[0] && entries[0].isIntersecting);
+        ensureLoop();
+      }, { threshold: 0.15 }).observe(sliderContainer);
+    }
+    document.addEventListener('visibilitychange', ensureLoop);
+
+    const warmAll = () => {
+      slides.forEach((s, i) => {
+        if (i !== currentSlide) setTimeout(() => decodeSlideImage(i), 220 * i);
+      });
+    };
+    if (document.readyState === 'complete') idle(warmAll);
+    else window.addEventListener('load', () => idle(warmAll), { once: true });
+
+    slides.forEach((s, i) => s.classList.toggle('active', i === currentSlide));
+    paintPills(currentSlide, 0);
+    ensureLoop();
   }
 
   // =========================================================================
@@ -186,212 +233,332 @@
     const canvas = document.getElementById('heroBiCanvas');
     const container = document.getElementById('showcaseSlider');
     if (!canvas || !container) return;
-
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const nodeColors = ['#D9C29A', '#38BDF8', '#34D399', '#93C5FD'];
-    let w = 0;
-    let h = 0;
-    let dpr = 1;
-    let nodes = [];
-    let pulses = [];
-    let tPhase = 0;
-    let rafId = null;
-    let inView = true;
+    const NODE_COLORS = ['#D9C29A', '#38BDF8', '#34D399', '#93C5FD'];
+    const GLYPHS = ['σ 0.84', 'β 1.12', 'ρ 0.67', 'α +2.4%', 'VaR 95%', 'Sharpe 1.82', 'R² 0.91', 'μ +0.37%', 'CVaR 2.9%', 'GARCH(1,1)', 'ARIMA(2,1,2)', 'λ 0.94', '∇ loss ↓', 'p < 0.01', 'AUC 0.93', 'Δ +1.27%', 'E[r] 8.6%', '01101001', 'LSTM t+5', 'XGBoost'];
+    const MONO = '600 10.5px "JetBrains Mono", Consolas, monospace';
+    const RICH_MIN_W = 1100;
+
+    let w = 0, h = 0, dpr = 1;
+    let nodes = [], pulses = [], glyphs = [], candles = [];
+    let candleOffset = 0, lastClose = 100;
+    let rLo = null, rHi = null;
+    let t = 0, burst = 0, frameDt = 1;
+    let nextActivation = 0.8, nextGlyph = 0.4;
+    let lastTs = 0, rafId = null, inView = true;
+    let linkDist = 150;
+    let chart = null;
+
+    const rand = (a, b) => a + Math.random() * (b - a);
+
+    function layoutChart() {
+      if (w < RICH_MIN_W) { chart = null; return; }
+      const x0 = Math.max(w * 0.54, Math.min(w - 300, 760));
+      const x1 = w * 0.955;
+      const fcW = Math.min(120, (x1 - x0) * 0.24);
+      chart = { x0: x0, xHistEnd: x1 - fcW, x1: x1, y0: h * 0.60, y1: h * 0.84, spacing: Math.max(9, Math.min(14, (x1 - fcW - x0) / 34)) };
+    }
+
+    function makeCandle() {
+      const o = lastClose;
+      const c = Math.max(60, o * (1 + (0.06 + rand(-1, 1) * 0.9) / 100));
+      const hi = Math.max(o, c) * (1 + rand(0, 0.5) / 100);
+      const lo = Math.min(o, c) * (1 - rand(0, 0.5) / 100);
+      lastClose = c;
+      return { o: o, c: c, h: hi, l: lo };
+    }
+
+    function seedCandles() {
+      candles = [];
+      rLo = null; rHi = null;
+      candleOffset = 0;
+      if (!chart) return;
+      lastClose = 100;
+      const n = Math.ceil((chart.xHistEnd - chart.x0) / chart.spacing) + 2;
+      for (let i = 0; i < n; i++) candles.push(makeCandle());
+    }
 
     function seedNodes() {
+      const count = Math.round(Math.max(24, Math.min(46, (w * h) / 22000)));
       nodes = [];
-      for (let i = 0; i < 38; i++) {
-        nodes.push({
-          x: (0.10 + Math.random() * 0.88) * w,
-          y: (0.06 + Math.random() * 0.86) * h,
-          vx: (Math.random() < 0.5 ? -1 : 1) * (0.26 + Math.random() * 0.16),
-          vy: (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.16),
-          r: 1.9 + Math.random() * 1.3,
-          a: 0.36 + Math.random() * 0.26,
-          color: nodeColors[i % nodeColors.length]
-        });
+      for (let i = 0; i < count; i++) {
+        const sp = rand(9, 20);
+        const ang = rand(0, Math.PI * 2);
+        nodes.push({ x: rand(0.12, 0.98) * w, y: rand(0.06, 0.9) * h, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp * 0.7, r: rand(1.6, 2.9), a: rand(0.34, 0.6), color: NODE_COLORS[i % NODE_COLORS.length], act: 0 });
       }
-      pulses = [
-        { from: 0, to: 1, p: 0.0, speed: 0.0085 },
-        { from: 4, to: 5, p: 0.18, speed: 0.0072 },
-        { from: 9, to: 10, p: 0.36, speed: 0.0080 },
-        { from: 13, to: 14, p: 0.54, speed: 0.0068 },
-        { from: 18, to: 19, p: 0.72, speed: 0.0076 },
-        { from: 24, to: 25, p: 0.88, speed: 0.0074 }
-      ];
+      pulses = [];
+      glyphs = [];
     }
 
     function resize() {
       const rect = container.getBoundingClientRect();
-      w = Math.max(1, Math.round(rect.width));
-      h = Math.max(1, Math.round(rect.height));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nw = Math.max(1, Math.round(rect.width));
+      const nh = Math.max(1, Math.round(rect.height));
+      const changed = Math.abs(nw - w) > 40 || Math.abs(nh - h) > 40;
+      w = nw; h = nh;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       canvas.style.width = w + 'px';
       canvas.style.height = h + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (!nodes.length) seedNodes();
-      else {
-        nodes.forEach((n) => {
-          n.x = Math.min(w * 0.98, Math.max(w * 0.10, n.x));
-          n.y = Math.min(h * 0.92, Math.max(h * 0.06, n.y));
-        });
-      }
+      linkDist = Math.max(110, Math.min(170, w * 0.085));
+      layoutChart();
+      if (!nodes.length || changed) { seedNodes(); seedCandles(); }
     }
 
-    function drawWave(yBaseFrac, amp, freq, phaseOffset, strokeStyle) {
-      ctx.beginPath();
-      const startX = w * 0.24;
-      for (let x = startX; x <= w; x += 14) {
-        const norm = (x - startX) / Math.max(1, w - startX);
-        const y = h * yBaseFrac
-          + Math.sin(norm * freq + tPhase + phaseOffset) * amp
-          + Math.cos(norm * freq * 0.52 - tPhase * 0.7) * (amp * 0.42);
-        if (x === startX) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+    function neighborsOf(idx, max) {
+      const out = [];
+      const a = nodes[idx];
+      const l2 = linkDist * linkDist;
+      for (let j = 0; j < nodes.length && out.length < max; j++) {
+        if (j === idx) continue;
+        const dx = a.x - nodes[j].x, dy = a.y - nodes[j].y;
+        if (dx * dx + dy * dy < l2) out.push(j);
       }
-      ctx.strokeStyle = strokeStyle;
-      ctx.lineWidth = 1.0;
-      ctx.stroke();
+      return out;
     }
 
-    function renderFrame(advance) {
-      ctx.clearRect(0, 0, w, h);
-
-      // 1. Two subtle drifting regression waves across mid-lower right
-      drawWave(0.66, 15, 5.2, 0.0, 'rgba(56, 189, 248, 0.22)');
-      drawWave(0.71, 11, 4.1, 1.4, 'rgba(217, 194, 154, 0.16)');
-
-      if (advance) {
-        tPhase += 0.011;
-        nodes.forEach((n) => {
-          n.x += n.vx;
-          n.y += n.vy;
-          if (n.x < w * 0.10 || n.x > w * 0.98) n.vx *= -1;
-          if (n.y < h * 0.06 || n.y > h * 0.92) n.vy *= -1;
-        });
-      }
-
-      // 2. Correlation edges (< 155px)
-      const activePairs = [];
-      ctx.lineWidth = 0.95;
-      for (let i = 0; i < nodes.length; i++) {
-        for (let j = i + 1; j < nodes.length; j++) {
-          const dx = nodes[i].x - nodes[j].x;
-          const dy = nodes[i].y - nodes[j].y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 155) {
-            const alpha = (1 - dist / 155) * 0.26;
-            ctx.beginPath();
-            ctx.moveTo(nodes[i].x, nodes[i].y);
-            ctx.lineTo(nodes[j].x, nodes[j].y);
-            ctx.strokeStyle = `rgba(147, 197, 253, ${alpha.toFixed(3)})`;
-            ctx.stroke();
-            if (activePairs.length < 30) activePairs.push([i, j]);
-          }
-        }
-      }
-
-      // 3. Six glowing traveling pulses along active edges
-      if (activePairs.length) {
-        pulses.forEach((pl, idx) => {
-          if (advance) pl.p += pl.speed;
-          if (pl.p >= 1 || pl.from >= nodes.length || pl.to >= nodes.length) {
-            const pair = activePairs[(idx * 3 + Math.floor(Math.random() * activePairs.length)) % activePairs.length];
-            pl.from = pair[0];
-            pl.to = pair[1];
-            pl.p = 0;
-          }
-          const a = nodes[pl.from];
-          const b = nodes[pl.to];
-          const px = a.x + (b.x - a.x) * pl.p;
-          const py = a.y + (b.y - a.y) * pl.p;
-          const pCol = idx % 2 === 0 ? '#D9C29A' : '#38BDF8';
-          ctx.save();
-          ctx.globalAlpha = 0.30;
-          ctx.beginPath();
-          ctx.arc(px, py, 5.2, 0, Math.PI * 2);
-          ctx.fillStyle = pCol;
-          ctx.fill();
-          ctx.globalAlpha = 0.78;
-          ctx.beginPath();
-          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-          ctx.fillStyle = pCol;
-          ctx.fill();
-          ctx.restore();
-        });
-      }
-
-      // 4. Quantitative nodes with soft halo
-      nodes.forEach((n) => {
-        ctx.save();
-        ctx.globalAlpha = n.a * 0.42;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.r * 2.8, 0, Math.PI * 2);
-        ctx.fillStyle = n.color;
-        ctx.fill();
-
-        ctx.globalAlpha = n.a;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        ctx.fillStyle = n.color;
-        ctx.fill();
-        ctx.restore();
+    function activate(idx, depth) {
+      const n = nodes[idx];
+      if (!n) return;
+      n.act = Math.max(n.act, depth === 0 ? 1 : 0.7);
+      if (depth >= 2) return;
+      neighborsOf(idx, 3).forEach((j) => {
+        if (pulses.length < 26) pulses.push({ from: idx, to: j, p: 0, speed: rand(0.9, 1.4), depth: depth + 1, color: depth === 0 ? '#38BDF8' : '#D9C29A' });
       });
     }
 
-    function stopLoop() {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
+    function spawnGlyph() {
+      if (glyphs.length >= 6 || w < RICH_MIN_W) return;
+      const gx0 = Math.max(w * 0.6, 720);
+      const gx1 = Math.max(gx0 + 40, w - 170);
+      glyphs.push({ text: GLYPHS[Math.floor(Math.random() * GLYPHS.length)], x: rand(gx0, gx1), y: rand(h * 0.14, h * 0.5), life: 0, ttl: rand(4.5, 6.5), color: Math.random() < 0.5 ? '125, 211, 252' : '217, 194, 154' });
+    }
+
+    function step(dt) {
+      t += dt;
+      burst = Math.max(0, burst - dt * 0.9);
+      nodes.forEach((n) => {
+        n.x += n.vx * dt;
+        n.y += n.vy * dt;
+        if (n.x < w * 0.10) { n.x = w * 0.10; n.vx = Math.abs(n.vx); } else if (n.x > w * 0.99) { n.x = w * 0.99; n.vx = -Math.abs(n.vx); }
+        if (n.y < h * 0.05) { n.y = h * 0.05; n.vy = Math.abs(n.vy); } else if (n.y > h * 0.92) { n.y = h * 0.92; n.vy = -Math.abs(n.vy); }
+        if (n.act > 0) n.act = Math.max(0, n.act - dt * 1.3);
+      });
+      nextActivation -= dt;
+      if (nextActivation <= 0) { activate(Math.floor(Math.random() * nodes.length), 0); nextActivation = rand(1.1, 2.0); }
+      for (let i = pulses.length - 1; i >= 0; i--) {
+        const pl = pulses[i];
+        pl.p += pl.speed * dt;
+        if (pl.p >= 1) { pulses.splice(i, 1); activate(pl.to, pl.depth); }
+      }
+      nextGlyph -= dt;
+      if (nextGlyph <= 0) { spawnGlyph(); nextGlyph = rand(0.9, 1.6); }
+      for (let i = glyphs.length - 1; i >= 0; i--) {
+        const g = glyphs[i];
+        g.life += dt;
+        g.y -= 7 * dt;
+        if (g.life >= g.ttl) glyphs.splice(i, 1);
+      }
+      if (chart && candles.length) {
+        candleOffset += dt * 10;
+        while (candleOffset >= chart.spacing) { candleOffset -= chart.spacing; candles.shift(); candles.push(makeCandle()); }
       }
     }
 
-    function tick() {
-      if (!inView || document.hidden) {
-        rafId = null;
-        return;
+    function drawChart() {
+      if (!chart || candles.length < 3) return;
+      const c = chart;
+      let lo = Infinity, hi = -Infinity;
+      candles.forEach((k) => { if (k.l < lo) lo = k.l; if (k.h > hi) hi = k.h; });
+      const last = candles[candles.length - 1].c;
+      const sigma = last * 0.006;
+      const steps = Math.max(4, Math.round((c.x1 - c.xHistEnd) / c.spacing));
+      const fcMid = last * (1 + 0.0009 * steps);
+      hi = Math.max(hi, fcMid + sigma * Math.sqrt(steps) * 1.6);
+      lo = Math.min(lo, fcMid - sigma * Math.sqrt(steps) * 1.6);
+      if (rLo === null) { rLo = lo; rHi = hi; } else { const kk = Math.min(1, frameDt * 2.5); rLo += (lo - rLo) * kk; rHi += (hi - rHi) * kk; }
+      const span = Math.max(1e-6, rHi - rLo);
+      const yOf = (v) => c.y1 - ((v - rLo) / span) * (c.y1 - c.y0);
+      const bodyW = Math.max(3, c.spacing * 0.52);
+      const n = candles.length;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(217, 194, 154, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath(); ctx.moveTo(c.x0, c.y1 + 6); ctx.lineTo(c.x1, c.y1 + 6); ctx.stroke();
+      ctx.setLineDash([]);
+
+      const ema = [];
+      const kE = 2 / 13;
+      let e = candles[0].c;
+      for (let i = 0; i < n; i++) {
+        const k = candles[i];
+        e = i === 0 ? k.c : (k.c * kE + e * (1 - kE));
+        const x = c.xHistEnd - (n - 1 - i) * c.spacing - candleOffset;
+        ema.push([x, yOf(e)]);
+        if (x < c.x0 - c.spacing) continue;
+        const fade = Math.min(1, Math.max(0, (x - c.x0) / (c.spacing * 6)));
+        const col = k.c >= k.o ? '52, 211, 153' : '251, 113, 133';
+        ctx.strokeStyle = 'rgba(' + col + ', ' + (0.34 * fade).toFixed(3) + ')';
+        ctx.beginPath(); ctx.moveTo(x, yOf(k.h)); ctx.lineTo(x, yOf(k.l)); ctx.stroke();
+        ctx.fillStyle = 'rgba(' + col + ', ' + (0.30 * fade).toFixed(3) + ')';
+        const yo = yOf(k.o), yc = yOf(k.c);
+        ctx.fillRect(x - bodyW / 2, Math.min(yo, yc), bodyW, Math.max(1.2, Math.abs(yc - yo)));
       }
-      renderFrame(true);
+
+      ctx.beginPath();
+      let started = false;
+      ema.forEach((pt) => {
+        if (pt[0] < c.x0) return;
+        if (!started) { ctx.moveTo(pt[0], pt[1]); started = true; } else ctx.lineTo(pt[0], pt[1]);
+      });
+      ctx.strokeStyle = 'rgba(217, 194, 154, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      const xStart = ema[ema.length - 1][0];
+      const yStart = yOf(last);
+      ctx.beginPath();
+      ctx.moveTo(xStart, yStart);
+      for (let s = 1; s <= steps; s++) ctx.lineTo(xStart + s * c.spacing, yOf(last * (1 + 0.0009 * s) + sigma * Math.sqrt(s) * 1.6));
+      for (let s = steps; s >= 1; s--) ctx.lineTo(xStart + s * c.spacing, yOf(last * (1 + 0.0009 * s) - sigma * Math.sqrt(s) * 1.6));
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(xStart, 0, xStart + steps * c.spacing, 0);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0.03)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -t * 18;
+      ctx.beginPath(); ctx.moveTo(xStart, yStart); ctx.lineTo(xStart + steps * c.spacing, yOf(fcMid));
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.7)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const pulseR = 2.6 + (Math.sin(t * 4) + 1) * 1.6;
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.28)';
+      ctx.beginPath(); ctx.arc(xStart, yStart, pulseR + 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#34D399';
+      ctx.beginPath(); ctx.arc(xStart, yStart, 2.4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawGraph() {
+      const l2 = linkDist * linkDist;
+      const boost = 1 + burst * 0.9;
+      ctx.lineWidth = 0.9;
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          const dx = a.x - b.x, dy = a.y - b.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= l2) continue;
+          const k = 1 - Math.sqrt(d2) / linkDist;
+          const act = Math.max(a.act, b.act);
+          const alpha = Math.min(0.6, (0.20 * k + act * 0.30 * k) * boost);
+          ctx.strokeStyle = (act > 0.05 ? 'rgba(125, 211, 252, ' : 'rgba(147, 197, 253, ') + alpha.toFixed(3) + ')';
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+      }
+      pulses.forEach((pl) => {
+        const a = nodes[pl.from], b = nodes[pl.to];
+        if (!a || !b) return;
+        const px = a.x + (b.x - a.x) * pl.p;
+        const py = a.y + (b.y - a.y) * pl.p;
+        ctx.fillStyle = pl.color;
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath(); ctx.arc(px, py, 1.9, 0, Math.PI * 2); ctx.fill();
+      });
+      nodes.forEach((n) => {
+        const al = Math.min(1, n.a * (1 + burst * 0.6) + n.act * 0.4);
+        ctx.fillStyle = n.color;
+        ctx.globalAlpha = al * 0.35;
+        ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 2.7, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = al;
+        ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2); ctx.fill();
+        if (n.act > 0.02) {
+          ctx.globalAlpha = n.act * 0.7;
+          ctx.strokeStyle = n.color;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 3 + (1 - n.act) * 14, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = 0.9;
+        }
+      });
+      ctx.globalAlpha = 1;
+    }
+
+    function drawGlyphs() {
+      if (!glyphs.length) return;
+      ctx.font = MONO;
+      ctx.textBaseline = 'middle';
+      glyphs.forEach((g) => {
+        const p = g.life / g.ttl;
+        const a = Math.min(1, p / 0.18, (1 - p) / 0.25) * 0.42;
+        if (a <= 0) return;
+        ctx.fillStyle = 'rgba(' + g.color + ', ' + a.toFixed(3) + ')';
+        ctx.fillText(g.text, g.x, g.y);
+        ctx.fillRect(g.x - 8, g.y - 0.5, 4, 1);
+      });
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, w, h);
+      drawChart();
+      drawGraph();
+      drawGlyphs();
+    }
+
+    function stopLoop() {
+      if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+    }
+
+    function tick(ts) {
+      rafId = null;
+      if (!inView || document.hidden) return;
+      frameDt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+      lastTs = ts;
+      step(frameDt);
+      render();
       rafId = requestAnimationFrame(tick);
     }
 
     function startLoop() {
       if (prefersReduced || rafId !== null || !inView || document.hidden) return;
+      lastTs = 0;
       rafId = requestAnimationFrame(tick);
     }
 
+    window.addEventListener('jbz:hero-slide', () => {
+      burst = 1;
+      for (let i = 0; i < 3; i++) activate(Math.floor(Math.random() * nodes.length), 0);
+    });
+
     resize();
-    renderFrame(false);
+    render();
 
     if (window.ResizeObserver) {
-      new ResizeObserver(() => {
-        resize();
-        if (prefersReduced || rafId === null) renderFrame(false);
-      }).observe(container);
+      new ResizeObserver(() => { resize(); if (rafId === null) render(); }).observe(container);
     } else {
-      window.addEventListener('resize', () => {
-        resize();
-        if (prefersReduced || rafId === null) renderFrame(false);
-      });
+      window.addEventListener('resize', () => { resize(); if (rafId === null) render(); });
     }
-
     if (window.IntersectionObserver) {
       new IntersectionObserver((entries) => {
         inView = !!(entries[0] && entries[0].isIntersecting);
-        if (inView) startLoop();
-        else stopLoop();
+        if (inView) startLoop(); else stopLoop();
       }, { threshold: 0.05 }).observe(container);
     }
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) stopLoop();
-      else startLoop();
-    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else startLoop(); });
 
     startLoop();
   }
