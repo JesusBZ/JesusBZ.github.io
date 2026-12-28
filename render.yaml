@@ -45,6 +45,12 @@ services:
         value: "paper"
       - key: LIVE_TRADING_ARMED
         value: "FALSE"
+      - key: BOT_E_ENABLED
+        value: "1"
+      - key: BOT_E_SMART_STANDBY
+        value: "1"
+      - key: BOT_E_ALLOW_PAPER_ORDERS
+        value: "0"
       - key: ALLOWED_ORIGINS
         value: "https://jesusbz.github.io,https://jesusbezerpa.github.io,https://jesusbzerpa.github.io"
       - key: RENDER_SYNC_URL

@@ -650,19 +650,173 @@
     return STATE.botELive || (STATE.suite && STATE.suite.bot_e_summary) || {};
   }
 
+  var BOT_E_ALLOWLIST = {
+    BTC:1, ETH:1, SOL:1, XRP:1, DOGE:1, ADA:1, LINK:1, AVAX:1,
+    LTC:1, BCH:1, DOT:1, TON:1, SUI:1, TRX:1, NEAR:1, APT:1,
+    ARB:1, OP:1, UNI:1, AAVE:1, ETC:1, FIL:1, ATOM:1, PEPE:1,
+    SHIB:1, WIF:1, ZEC:1, BNB:1, HYPE:1, ONDO:1, ENA:1, TIA:1,
+    INJ:1, SEI:1, FET:1, XLM:1, HBAR:1, ICP:1, CRV:1, LDO:1,
+    WLD:1, JUP:1, BONK:1, TAO:1, RENDER:1
+  };
+  var _botEOkxCacheTs = 0;
+  var _botEOkxInFlight = false;
+  var _botEBootFetched = false;
+  var _botEFromServer = false;
+
+  function _computeWilderAtrPct(rowsNewestFirst) {
+    var closed = (rowsNewestFirst || []).filter(function (r) { return String(r && r[8] != null ? r[8] : '1') !== '0'; }).slice().reverse();
+    if (closed.length < 2) return 0;
+    var trs = [];
+    for (var i = 1; i < closed.length; i++) {
+      var h = parseFloat(closed[i][2]), l = parseFloat(closed[i][3]), pc = parseFloat(closed[i - 1][4]);
+      if (isFinite(h) && isFinite(l) && isFinite(pc)) {
+        trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+      }
+    }
+    if (!trs.length) return 0;
+    var n = Math.min(14, trs.length);
+    var atr = 0;
+    for (var j = 0; j < n; j++) atr += trs[j];
+    atr /= n;
+    for (var k = n; k < trs.length; k++) atr = (atr * 13 + trs[k]) / 14;
+    var lastC = parseFloat(closed[closed.length - 1][4]);
+    return (isFinite(lastC) && lastC > 0 && isFinite(atr)) ? (atr / lastC) : 0;
+  }
+
+  function fetchDirectOkxBotEReadiness() {
+    if (_botEFromServer || _botEOkxInFlight) return;
+    if (Date.now() - _botEOkxCacheTs < 15000 && STATE.botELive && STATE.botELive.scalping_readiness && (STATE.botELive.scalping_readiness.gates || []).length === 5) return;
+    _botEOkxInFlight = true;
+    Promise.all([
+      fetchOkxJson('https://www.okx.com/api/v5/market/tickers?instType=SWAP'),
+      fetchOkxJson('https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=5m&limit=32'),
+      fetchOkxJson('https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP')
+    ]).then(function (res) {
+      _botEOkxInFlight = false;
+      if (_botEFromServer) return;
+      var tkRows = (res[0] && res[0].data) || [];
+      var cRows = (res[1] && res[1].data) || [];
+      var frRow = (res[2] && res[2].data && res[2].data[0]) || null;
+      if (!tkRows.length) return;
+
+      var eligible = [];
+      var allSpreads = [];
+      tkRows.forEach(function (row) {
+        var inst = String(row.instId || '');
+        if (!/-USDT-SWAP$/.test(inst)) return;
+        var coin = inst.slice(0, -10).toUpperCase();
+        if (!BOT_E_ALLOWLIST[coin]) return;
+        var last = parseFloat(row.last || 0);
+        if (!isFinite(last) || last <= 0) return;
+        var bid = parseFloat(row.bidPx || last) || last;
+        var ask = Math.max(bid, parseFloat(row.askPx || last) || last);
+        var mid = 0.5 * (bid + ask);
+        var spBps = mid > 0 ? ((ask - bid) / mid) * 10000.0 : 99.0;
+        var volCcy = parseFloat(row.volCcy24h || 0);
+        var turnoverUsd = volCcy > 0 ? (volCcy * last) : (parseFloat(row.vol24h || 0) * last);
+        if (turnoverUsd > 0 && isFinite(spBps)) allSpreads.push([turnoverUsd, spBps]);
+        if (turnoverUsd >= 50000000.0 && spBps <= 2.5) eligible.push([turnoverUsd, spBps, coin]);
+      });
+
+      eligible.sort(function (a, b) { return b[0] - a[0]; });
+      allSpreads.sort(function (a, b) { return b[0] - a[0]; });
+      var top10Sp = allSpreads.slice(0, 10).map(function (x) { return x[1]; }).sort(function (a, b) { return a - b; });
+      var medSp = 99.0;
+      if (top10Sp.length) {
+        var midIdx = top10Sp.length >> 1;
+        medSp = (top10Sp.length % 2 === 1) ? top10Sp[midIdx] : (top10Sp[midIdx - 1] + top10Sp[midIdx]) * 0.5;
+      }
+
+      var nLiq = eligible.length;
+      var minLiq = 10;
+      var g1Ok = nLiq >= minLiq;
+      var g1Pts = g1Ok ? 25.0 : (25.0 * Math.min(1.0, nLiq / minLiq));
+
+      var atrV = Math.max(0.0, _computeWilderAtrPct(cRows));
+      var atrMin = 0.0011, atrMax = 0.0038;
+      var g2Ok = atrV >= atrMin && atrV <= atrMax;
+      var g2Pts = g2Ok ? 25.0 : (atrV < atrMin ? (25.0 * Math.min(1.0, atrV / atrMin)) : Math.max(0.0, 25.0 * (1.0 - Math.min(1.0, (atrV - atrMax) / atrMax))));
+
+      var spThr = 1.60;
+      var g3Ok = medSp <= spThr;
+      var g3Pts = g3Ok ? 20.0 : Math.max(0.0, 20.0 * (1.0 - Math.min(1.0, (medSp - spThr) / 2.5)));
+
+      var costRt = 0.0002 + 0.0005 + 0.00015;
+      var edgeRatio = (1.15 * atrV) / costRt;
+      var g4Ok = edgeRatio >= 3.0;
+      var g4Pts = g4Ok ? 20.0 : (20.0 * Math.min(1.0, edgeRatio / 3.0));
+
+      var fr8h = frRow ? (parseFloat(frRow.fundingRate || 0) || 0) : 0;
+      var frAbs = Math.abs(fr8h);
+      var secIn8h = Math.floor(Date.now() / 1000) % 28800;
+      var nearFund = (secIn8h >= 28800 - 900) || (secIn8h <= 180);
+      var g5Ok = (frAbs < 0.00025) && !nearFund;
+      var g5Pts = g5Ok ? 10.0 : ((frAbs < 0.00045 && !nearFund) ? 4.0 : 0.0);
+
+      var totalScore = Math.round(Math.max(0, Math.min(100, g1Pts + g2Pts + g3Pts + g4Pts + g5Pts)));
+      var ready = g1Ok && g2Ok && g3Ok && g4Ok && g5Ok && totalScore >= 82;
+      var blockers = [];
+      if (!g1Ok) blockers.push('Liquidez (' + nLiq + '/' + minLiq + ' pares)');
+      if (!g2Ok) blockers.push('BTC ATR 5m (' + (atrV * 100).toFixed(3) + '% fuera de 0.11%-0.38%)');
+      if (!g3Ok) blockers.push('Spread top-10 (' + medSp.toFixed(2) + ' bps > 1.60)');
+      if (!g4Ok) blockers.push('Edge/Costo (' + edgeRatio.toFixed(2) + 'x < 3.00x)');
+      if (!g5Ok) blockers.push(nearFund ? 'Ventana de funding activa' : ('Funding elevado (' + (frAbs * 100).toFixed(4) + '%)'));
+
+      _botEOkxCacheTs = Date.now();
+      STATE.botELive = {
+        bot_id: 'bot_e',
+        enabled: true,
+        standby_mode: true,
+        equity_usd: 1000.0,
+        cash: 1000.0,
+        open_positions: [],
+        pending_orders: [],
+        last_100_orders: [],
+        stats: { n_trades: 0, net_pnl_usd: 0, gross_pnl_usd: 0, win_rate: 0, pf: 0, net_expectancy_pct: 0, maker_fill_rate_pct: 0, avg_duration_min: 0, max_dd_pct: 0, fees_usd: 0, funding_usd: 0 },
+        rolling_by_setup: { S1: { n: 0, expectancy_last60_pct: 0 }, S2: { n: 0, expectancy_last60_pct: 0 } },
+        vetoes: { GLOBAL: 'STANDBY_WAITING_OPTIMAL_WINDOW' },
+        universe: eligible.slice(0, 12).map(function (x) { return x[2]; }),
+        scalping_readiness: {
+          score: totalScore,
+          ready: ready,
+          hold_orders: true,
+          mode_label: ready ? 'VENTANA ÓPTIMA DETECTADA' : 'STANDBY · ESPERANDO VENTANA ÓPTIMA 5M',
+          qualifying_symbols: eligible.slice(0, 12).map(function (x) { return x[2]; }),
+          qualifying_count: nLiq,
+          blockers: blockers,
+          gates: [
+            { id: 'liquid_depth', label: 'Profundidad Líquida (≥ $50M & ≤ 2.5 bps)', passed: g1Ok, current: nLiq + ' pares', target: '≥ ' + minLiq + ' pares', weight: 25, points: Number(g1Pts.toFixed(1)) },
+            { id: 'btc_atr_band', label: 'Volatilidad BTC 5m (ATR%)', passed: g2Ok, current: (atrV * 100).toFixed(3) + '%', target: '0.110% – 0.380%', weight: 25, points: Number(g2Pts.toFixed(1)) },
+            { id: 'spread_compression', label: 'Spread Mediano Top-10 SWAP', passed: g3Ok, current: medSp.toFixed(2) + ' bps', target: '≤ 1.60 bps', weight: 20, points: Number(g3Pts.toFixed(1)) },
+            { id: 'net_cost_edge', label: 'Múltiplo Edge / Costo Round-Trip', passed: g4Ok, current: edgeRatio.toFixed(2) + 'x', target: '≥ 3.00x', weight: 20, points: Number(g4Pts.toFixed(1)) },
+            { id: 'funding_calm', label: 'Calma de Funding 8h', passed: g5Ok, current: (frAbs * 100).toFixed(4) + '%' + (nearFund ? ' (corte)' : ''), target: '< 0.025% y fuera [-15m,+3m]', weight: 10, points: Number(g5Pts.toFixed(1)) }
+          ]
+        }
+      };
+      renderDockSummary();
+      if (STATE.open && STATE.tab === 'insights' && !isUserTyping()) renderModalContent();
+    }).catch(function () {
+      _botEOkxInFlight = false;
+    });
+  }
+
   function refreshBotELiveSnapshot() {
     fetch(resolveBotEEndpoint(), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
-        if (!data || data.bot_id !== 'bot_e') return;
-        STATE.botELive = data;
-        if (STATE.suite) STATE.suite.bot_e_summary = data;
-        renderDockSummary();
-        if (STATE.open && STATE.tab === 'insights' && !isUserTyping()) {
-          renderModalContent();
+        if (data && data.bot_id === 'bot_e' && data.scalping_readiness && Array.isArray(data.scalping_readiness.gates) && data.scalping_readiness.gates.length > 0) {
+          _botEFromServer = true;
+          STATE.botELive = data;
+          if (STATE.suite) STATE.suite.bot_e_summary = data;
+          renderDockSummary();
+          if (STATE.open && STATE.tab === 'insights' && !isUserTyping()) renderModalContent();
+        } else {
+          fetchDirectOkxBotEReadiness();
         }
       })
-      .catch(function () {});
+      .catch(function () {
+        fetchDirectOkxBotEReadiness();
+      });
   }
 
   function renderDockSummary() {
@@ -3379,6 +3533,10 @@
         }
       }
       if (bookObj) STATE.book = bookObj;
+      if (!_botEBootFetched) {
+        _botEBootFetched = true;
+        refreshBotELiveSnapshot();
+      }
       renderDockSummary();
       if (STATE.open && !isUserTyping() && (Date.now() - STATE.lastModalRenderTs) >= 3500 && STATE.tab !== 'spot' && STATE.tab !== 'futures') {
         renderModalContent();
