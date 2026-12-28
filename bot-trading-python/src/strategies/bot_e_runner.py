@@ -31,6 +31,7 @@ from src.strategies.bot_e_scalper import (
     BotEConfig,
     BotEEngine,
     MarketInfo,
+    evaluate_scalping_readiness,
     iso_utc,
     symbol_tradeable,
 )
@@ -289,6 +290,7 @@ class BotERunner:
         self.last_hard_rss_warn_ts: float = 0.0
         self.last_error: str = ""
         self.last_rss_mb: float = 0.0
+        self.last_readiness: Dict[str, Any] = evaluate_scalping_readiness({}, 0.0, None, float(self.clock()), self.cfg)
 
         self._load_state_or_reset()
         if start_thread:
@@ -619,7 +621,31 @@ class BotERunner:
                 if tick_events:
                     self._append_chain_events_locked(tick_events)
 
-        # 6) Cierre de vela 5m cuando `now >= last_bar_open + 2*bar_sec + 3` (<= 12 llamadas)
+        # 6) Evaluar Monitor de Espera Inteligente (Smart Standby 5m)
+        btc_st = self.engine.sym_states.get("BTC")
+        btc_atr_pct = 0.0
+        if btc_st is not None and btc_st.count > 0:
+            btc_px = float(tickers.get("BTC", {}).get("last") or self.engine.marks.get("BTC") or 0.0)
+            if btc_px > 0.0:
+                btc_atr_pct = float(btc_st.atr14.val) / btc_px
+        self.last_readiness = evaluate_scalping_readiness(
+            tickers=tickers,
+            btc_atr_pct=btc_atr_pct,
+            btc_funding_8h=self.funding_cache.get("BTC"),
+            now_ts=now_ts,
+            cfg=self.cfg,
+        )
+        if self.cfg.smart_standby_enabled and (self.cfg.standby_hold_orders or not self.last_readiness["ready"]):
+            allow_entries = False
+            veto_global = "STANDBY_WAITING_OPTIMAL_WINDOW"
+            with self._lock:
+                self.engine.last_vetoes["GLOBAL"] = veto_global
+        elif not veto_global:
+            with self._lock:
+                if self.engine.last_vetoes.get("GLOBAL") == "STANDBY_WAITING_OPTIMAL_WINDOW":
+                    self.engine.last_vetoes.pop("GLOBAL", None)
+
+        # 7) Cierre de vela 5m cuando `now >= last_bar_open + 2*bar_sec + 3` (<= 12 llamadas)
         known_last = max([ts for ts in self.last_bar_ts.values() if ts > 0], default=0)
         bar_due = (known_last == 0) or (now_ts >= (known_last + 2 * int(self.cfg.bar_sec) + 3))
         bar_events: List[Dict[str, Any]] = []
@@ -668,6 +694,8 @@ class BotERunner:
             "rolling_by_setup": copy.deepcopy(eng_snap["rolling_by_setup"]),
             "universe": list(eng_snap["universe"]),
             "vetoes": dict(eng_snap["vetoes"]),
+            "standby_mode": bool(self.cfg.smart_standby_enabled),
+            "scalping_readiness": copy.deepcopy(self.last_readiness),
             "chain": {
                 "genesis": GENESIS_HASH_E,
                 "root": self.chain_root,

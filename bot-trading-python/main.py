@@ -65,6 +65,7 @@ from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.preprocessing import StandardScaler
 
 from config.settings import SETTINGS
+from src.data_ingestion.market_intel import build_market_intelligence_snapshot
 from src.data_ingestion.okx_bybit_client import COIN_NAMES, MultiExchangeCryptoOracle
 from src.execution.runtime_metrics import (
     RSS_HARD_MB,
@@ -198,6 +199,8 @@ PHASE3_WAVE1_FLAGS: Tuple[str, ...] = (
     "swap_candles_c",
     "profit_shield_c",
     "tune_bot_d_v2",
+    "portfolio_governor",
+    "wave3_audit_v3",
 )
 
 
@@ -298,6 +301,42 @@ def _build_bot_configs_from_flags(names: Iterable[str]) -> Dict[str, Any]:
             )
         elif tok == "portfolio_governor":
             gate = replace(gate, portfolio_governor_enabled=True, max_abs_beta=0.60)
+        elif tok == "wave3_audit_v3":
+            gate = replace(gate, use_net_rr=True, net_rr_min=1.35, portfolio_governor_enabled=True, max_abs_beta=0.45)
+            cfg_a = replace(
+                cfg_a,
+                slippage_mode="spread_half_plus",
+                slippage_extra_bps=1.0,
+                max_pair_spread_bps=3.5,
+                require_positive_obv=True,
+                exclude_forming_bar=True,
+                check_entry_bar_sl=True,
+            )
+            cfg_b = replace(
+                cfg_b,
+                slippage_mode="spread_half_plus",
+                disable_contrarian_dip=True,
+                max_pair_spread_bps=4.5,
+                cppi_dd_scale_enabled=True,
+                exclude_forming_bar=True,
+            )
+            cfg_c = replace(
+                cfg_c,
+                slippage_mode="spread_half_plus",
+                wire_gatekeeper_risk=True,
+                block_lateral_entries=True,
+                max_pair_spread_bps=3.0,
+                dynamic_funding_interval=True,
+                exclude_forming_bar=True,
+            )
+            cfg_d = replace(
+                cfg_d,
+                slippage_mode="spread_half_plus",
+                max_pair_spread_bps=4.5,
+                post_gap_causal_order=True,
+                strict_oos_holdout_model=True,
+                exclude_forming_bar=True,
+            )
         elif tok == "replay_oi_filter":
             cfg_c = replace(cfg_c, replay_oi_filter=True)
         else:
@@ -317,10 +356,15 @@ _BOT_E_RUNNER: Optional[Any] = None
 
 
 def _bot_e_config_from_env():
-    """Construye BotEConfig respetando la variable opcional BOT_E_ALLOWLIST (conservando BTC/ETH)."""
+    """Construye BotEConfig respetando BOT_E_ALLOWLIST y activando Smart Standby por defecto en runtime."""
     from src.strategies.bot_e_scalper import BotEConfig
 
-    base_cfg = BotEConfig()
+    smart_standby = os.environ.get("BOT_E_SMART_STANDBY", "1") != "0"
+    hold_orders = os.environ.get("BOT_E_ALLOW_PAPER_ORDERS", "0") != "1"
+    base_cfg = BotEConfig(
+        smart_standby_enabled=smart_standby,
+        standby_hold_orders=hold_orders,
+    )
     if "BOT_E_ALLOWLIST" not in os.environ:
         return base_cfg
     raw = str(os.environ.get("BOT_E_ALLOWLIST") or "").strip().upper()
@@ -338,6 +382,54 @@ def _bot_e_config_from_env():
         if sym and sym not in ordered:
             ordered.append(sym)
     return replace(base_cfg, universe_allowlist=tuple(ordered))
+
+
+def _resolve_bot_cutover(
+    pf_obj: Dict[str, Any],
+    coins: List[str],
+    target_cfg: Any,
+    legacy_cfg: Any,
+    now_utc_str: str,
+) -> Tuple[Any, Dict[str, Any]]:
+    """
+    Aplica la transición diferida por bot: si existen posiciones activas heredadas antes de Wave-3,
+    mantiene las reglas Wave-2 hasta que la última operación abierta termine; una vez flat,
+    activa Wave-3 de forma persistente sin alterar el historial SHA-256.
+    """
+    open_coins = [c for c in coins if abs(float((pf_obj.get("units") or {}).get(c, 0.0))) > 1e-8]
+    if target_cfg == legacy_cfg:
+        return target_cfg, {
+            "wave3_active": False,
+            "status_label": "WAVE2_LEGACY",
+            "cutover_utc": str(pf_obj.get("wave3_cutover_utc") or ""),
+            "pending_open_coins": open_coins,
+        }
+    if bool(pf_obj.get("wave3_cutover_done", False)):
+        pf_obj["wave3_pending_coins"] = []
+        return target_cfg, {
+            "wave3_active": True,
+            "status_label": "WAVE3_ACTIVA",
+            "cutover_utc": str(pf_obj.get("wave3_cutover_utc") or now_utc_str),
+            "pending_open_coins": [],
+        }
+    if not open_coins:
+        pf_obj["wave3_cutover_done"] = True
+        pf_obj["wave3_cutover_utc"] = now_utc_str
+        pf_obj["wave3_pending_coins"] = []
+        return target_cfg, {
+            "wave3_active": True,
+            "status_label": "WAVE3_ACTIVA",
+            "cutover_utc": now_utc_str,
+            "pending_open_coins": [],
+        }
+    pf_obj["wave3_cutover_done"] = False
+    pf_obj["wave3_pending_coins"] = list(open_coins)
+    return legacy_cfg, {
+        "wave3_active": False,
+        "status_label": "EN_ESPERA_DE_CIERRE",
+        "cutover_utc": "",
+        "pending_open_coins": list(open_coins),
+    }
 
 
 def _get_bot_e_snapshot() -> Optional[Dict[str, Any]]:
@@ -973,10 +1065,24 @@ def _step_bot_b_closed_bar(
         obv_y=obv_y,
         btc_rel_y=btc_rel_y,
         regime_code=reg_code_b,
+        disable_contrarian_dip=cfg_b.disable_contrarian_dip,
     )
+    if cfg_b.max_pair_spread_bps < 90.0 and spread_bps_map:
+        for j_sp, c_sp in enumerate(coins):
+            if cur_w[j_sp] <= 1e-6 and float(spread_bps_map.get(c_sp, 1.0)) > cfg_b.max_pair_spread_bps:
+                wb[j_sp] = 0.0
+    if cfg_b.cppi_dd_scale_enabled and len(pf_b.get("eq_curve") or []) >= 2:
+        eq_win_b = pf_b["eq_curve"][-180:]
+        pk_b = max(float(max(eq_win_b)), 1e-6)
+        dd_b_now = (float(eq_win_b[-1]) - pk_b) / pk_b
+        if dd_b_now < -0.045:
+            scale_b = float(np.clip(1.0 - ((abs(dd_b_now) - 0.045) / 0.050) * 0.65, 0.35, 1.0))
+            wb = wb * scale_b
     dd_guard_b = advance_drawdown_guard_state(
-        pf_b, pf_b["eq_curve"], dd_limit=gatekeeper_cfg.kill_switch_drawdown_pct,
-        cooldown_bars=21, lookback_bars=365, recovery_gain_pct=0.030, recovery_extra_loss_pct=-0.040,
+        pf_b, pf_b["eq_curve"],
+        dd_limit=(-0.10 if cfg_b.cppi_dd_scale_enabled else gatekeeper_cfg.kill_switch_drawdown_pct),
+        cooldown_bars=(14 if cfg_b.cppi_dd_scale_enabled else 21),
+        lookback_bars=365, recovery_gain_pct=0.030, recovery_extra_loss_pct=-0.040,
     )
     use_cost_b = bool(gatekeeper_cfg.use_net_rr or cfg_b.slippage_mode != "none")
     sp_b_gate = float(np.mean(list(spread_bps_map.values()))) if (spread_bps_map and use_cost_b) else 1.0
@@ -1127,6 +1233,7 @@ def _step_bot_c_closed_bar(
     allow_long_entries: bool = True,
     allow_short_entries: bool = True,
     ema200_4h: Optional[pd.DataFrame] = None,
+    funding_intervals_map: Optional[Dict[str, int]] = None,
 ) -> List[Dict[str, Any]]:
     emitted: List[Dict[str, Any]] = []
     trades_len_start = len(pf_c["trades"])
@@ -1151,7 +1258,19 @@ def _step_bot_c_closed_bar(
     cooldown_step = pf_c.setdefault("cooldown_step", {c: -1 for c in coins})
     sl_cd_until = pf_c.setdefault("sl_cooldown_until", {})
 
-    if ts.hour % 8 == 0:
+    if cfg_c.dynamic_funding_interval and funding_intervals_map:
+        for j_f, c_f in enumerate(coins):
+            iv_h = int(funding_intervals_map.get(c_f, 8) or 8)
+            if iv_h not in (1, 2, 4, 8):
+                iv_h = 8
+            if ts.hour % iv_h == 0 and abs(float(units_c.get(c_f, 0.0))) > 1e-9:
+                realized_cash_c += apply_futures_funding_8h(
+                    {c_f: float(units_c[c_f])},
+                    {c_f: float(close_4h.loc[prev_ts, c_f])},
+                    np.array([float(funding_rates_8h[j_f])]),
+                    [c_f],
+                )
+    elif ts.hour % 8 == 0:
         realized_cash_c += apply_futures_funding_8h(units_c, close_4h.loc[prev_ts].to_dict(), funding_rates_8h, coins)
 
     atr_prev_c = atr_4h.loc[prev_ts].values
@@ -1322,6 +1441,7 @@ def _step_bot_c_closed_bar(
                 e200_vec = close_4h.iloc[:idx_i].ewm(span=200, min_periods=1, adjust=False).mean().iloc[-1].values
 
         btc_corr_vec = btc_corr_4h.loc[prev_ts].values if (btc_corr_4h is not None and prev_ts in btc_corr_4h.index) else None
+        risk_leg_c = float(gate_c["effective_risk_pct"]) if cfg_c.wire_gatekeeper_risk else 0.0090
         wc = step_bot_c_futures(
             px_v, e21_v, e55_v, r24_v, mh_v, pb_v, adx_v, pdi_v, mdi_v, atr_v,
             max_gross_leverage=cfg_c.max_gross_leverage,
@@ -1330,6 +1450,7 @@ def _step_bot_c_closed_bar(
             oi_vol_ratio=oi_vol_ratio_vec,
             obv_v=obv_v,
             regime_code=reg_code_c,
+            risk_per_leg=risk_leg_c,
             btc_corr_v=btc_corr_vec,
             sl_atr_mult=cfg_c.sl_atr_mult,
             exit_hysteresis=cfg_c.exit_hysteresis,
@@ -1337,7 +1458,12 @@ def _step_bot_c_closed_bar(
             profit_shield=cfg_c.profit_shield,
             entry_risk_scale=entry_scale_c,
             block_new_entries=block_new_c,
+            block_lateral_entries=cfg_c.block_lateral_entries,
         )
+        if cfg_c.max_pair_spread_bps < 90.0 and spread_bps_map:
+            for j_spc, c_spc in enumerate(coins):
+                if abs(float(cur_wc[j_spc])) <= 1e-6 and float(spread_bps_map.get(c_spc, 1.0)) > cfg_c.max_pair_spread_bps:
+                    wc[j_spc] = 0.0
         if dd_guard_c["halted"]:
             wc = np.zeros(len(coins))
         elif dd_guard_c["recovery"]:
@@ -1878,6 +2004,9 @@ def _step_bot_d_closed_bar(
                 if brier_gate_veto:
                     pf_d["veto_count"] = int(pf_d.get("veto_count", 0)) + 1
                     nn_buy_ok = False
+                elif cfg_d.max_pair_spread_bps < 90.0 and sp_bps > cfg_d.max_pair_spread_bps:
+                    pf_d["veto_count"] = int(pf_d.get("veto_count", 0)) + 1
+                    nn_buy_ok = False
                 else:
                     nn_buy_ok = bool(allow_long_entries)
             else:
@@ -1943,6 +2072,12 @@ def _sanitize_portfolio_for_json(pf: Dict[str, Any], coins: List[str]) -> Dict[s
     for int_key in ("consec_losses", "streak_cd_until_step", "ratchet_cd_until_step"):
         if int_key in out and out[int_key] is not None:
             out[int_key] = int(out[int_key])
+    if "wave3_cutover_done" in out:
+        out["wave3_cutover_done"] = bool(out.get("wave3_cutover_done", False))
+    if "wave3_cutover_utc" in out:
+        out["wave3_cutover_utc"] = str(out.get("wave3_cutover_utc") or "")
+    if "wave3_pending_coins" in out and isinstance(out["wave3_pending_coins"], list):
+        out["wave3_pending_coins"] = [str(c) for c in out["wave3_pending_coins"]]
     dates = list(out.get("dates") or [])
     eq_c = [round(float(x), 4) for x in (out.get("eq_curve") or [])]
     rets = [round(float(x), 8) for x in (out.get("rets") or [])]
@@ -2459,6 +2594,7 @@ def run_four_algorithmic_bots(
             }
 
     funding_rates_8h = np.array([float(market_snapshot[c]["funding_rate_8h_pct"]) / 100.0 for c in coins])
+    funding_intervals_map = {c: int(market_snapshot[c].get("funding_interval_hours", 8) or 8) for c in coins}
     oi_vol_ratio_vec = np.array([float(market_snapshot[c].get("oi_vol_ratio", 0.35)) for c in coins])
     if cache_bucket is not None and cache_bucket.get("funding_df_4h_key") == ind_4h_cache_key and "funding_df_4h" in cache_bucket:
         funding_df_4h = cache_bucket["funding_df_4h"]
@@ -2588,12 +2724,13 @@ def run_four_algorithmic_bots(
                 X_bg, yc_bg, yr_bg = _slice_xy_4h(35, max(40, len(close_4h) - 7))
                 cache_bucket["ens_4h_pending_key"] = ens_cache_key
                 cache_bucket["ens_4h_future"] = _BG_ML_EXECUTOR.submit(
-                    fit_supervised_3class_ensemble, X_bg, yc_bg, yr_bg, purge_samples_4h, 101, calibrate_d
+                    fit_supervised_3class_ensemble, X_bg, yc_bg, yr_bg, purge_samples_4h, 101, calibrate_d, bool(cfg_d.strict_oos_holdout_model)
                 )
     else:
         X_tr_4h, yc_tr_4h, yr_tr_4h = _slice_xy_4h(35, max(40, len(close_4h) - 7))
         challenger_bundle = fit_supervised_3class_ensemble(
             X_tr_4h, yc_tr_4h, yr_tr_4h, purge_samples=purge_samples_4h, seed=101, calibrate=calibrate_d,
+            keep_validated_split_models=bool(cfg_d.strict_oos_holdout_model),
         )
         live_champ_bundle, live_gov_decision = govern_champion_challenger(None, challenger_bundle, key_4h, min_challenger_bss=min_bss_gov)
         disk_gov = ((disk_state.get("portfolios") or {}).get("bot_d") or {}).get("gov_meta")
@@ -2784,6 +2921,7 @@ def run_four_algorithmic_bots(
         X_d_hist, yc_d_hist, yr_d_hist = _slice_xy_4h(train_start_4h, eval_start_4h - 7)
         champ_d = fit_supervised_3class_ensemble(
             X_d_hist, yc_d_hist, yr_d_hist, purge_samples=purge_samples_4h, seed=101, calibrate=calibrate_d,
+            keep_validated_split_models=bool(cfg_d.strict_oos_holdout_model),
         )
         champ_d, gov_d = govern_champion_challenger(None, champ_d, close_4h.index[eval_start_4h - 1].strftime("%Y-%m-%d %H:%M"), min_challenger_bss=min_bss_gov)
         pf_new: Dict[str, Any] = {
@@ -2826,6 +2964,7 @@ def run_four_algorithmic_bots(
                 X_inc, yc_inc, yr_inc = _slice_xy_4h(train_start_4h, idx_i - 7)
                 chall_i = fit_supervised_3class_ensemble(
                     X_inc, yc_inc, yr_inc, purge_samples=purge_samples_4h, seed=101, calibrate=calibrate_d,
+                    keep_validated_split_models=bool(cfg_d.strict_oos_holdout_model),
                 )
                 champ_d, gov_d = govern_champion_challenger(champ_d, chall_i, close_4h.index[idx_i - 1].strftime("%Y-%m-%d %H:%M"), min_challenger_bss=min_bss_gov)
                 pf_new["gov_meta"] = {
@@ -2856,6 +2995,26 @@ def run_four_algorithmic_bots(
 
     bots_reinitialized: List[str] = []
     bots_preserved: List[str] = []
+    now_naive_utc = pd.Timestamp(now_utc).tz_localize(None)
+    now_cutover_str = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+    legacy_cfg_a = replace(
+        cfg_a, slippage_mode="none", max_pair_spread_bps=12.0,
+        require_positive_obv=False, exclude_forming_bar=False, check_entry_bar_sl=False,
+    )
+    legacy_cfg_b = replace(
+        cfg_b, disable_contrarian_dip=False, max_pair_spread_bps=99.0,
+        cppi_dd_scale_enabled=False, exclude_forming_bar=False,
+    )
+    legacy_cfg_c = replace(
+        cfg_c, wire_gatekeeper_risk=False, block_lateral_entries=False,
+        max_pair_spread_bps=99.0, dynamic_funding_interval=False, exclude_forming_bar=False,
+    )
+    legacy_cfg_d = replace(
+        cfg_d, max_pair_spread_bps=99.0, post_gap_causal_order=False,
+        strict_oos_holdout_model=False, exclude_forming_bar=False,
+    )
+    cutover_map: Dict[str, Dict[str, Any]] = {}
+    eff_cfg_a, eff_cfg_b, eff_cfg_c, eff_cfg_d = cfg_a, cfg_b, cfg_c, cfg_d
 
     if not ledger_ok:
         # ---------------------------------------------------------------------
@@ -3062,10 +3221,16 @@ def run_four_algorithmic_bots(
             return al_l, al_s
 
         last_bar_a = str(pf_a.get("last_closed_bar") or "")
+        eff_cfg_a, cutover_map["bot_a"] = _resolve_bot_cutover(pf_a, coins, cfg_a, legacy_cfg_a, now_cutover_str)
+        eff_cfg_b, cutover_map["bot_b"] = _resolve_bot_cutover(pf_b, coins, cfg_b, legacy_cfg_b, now_cutover_str)
+        eff_cfg_c, cutover_map["bot_c"] = _resolve_bot_cutover(pf_c, coins, cfg_c, legacy_cfg_c, now_cutover_str)
+        eff_cfg_d, cutover_map["bot_d"] = _resolve_bot_cutover(pf_d, coins, cfg_d, legacy_cfg_d, now_cutover_str)
         for idx_i in range(30, len(close_15m)):
             ts = close_15m.index[idx_i]
             ts_str = ts.strftime("%Y-%m-%d %H:%M")
             if ts_str <= last_bar_a:
+                continue
+            if cfg_a.exclude_forming_bar and (ts + pd.Timedelta(minutes=15)) > now_naive_utc:
                 continue
             p_ts = close_15m.index[idx_i - 1]
             p2_ts = close_15m.index[idx_i - 2]
@@ -3094,7 +3259,7 @@ def run_four_algorithmic_bots(
                 rsi_prev=rsi_15m.loc[p_ts].to_dict(),
                 vrel_prev=vol_rel_15m.loc[p_ts].to_dict(),
                 breadth_1h=float(breadth_1h_aligned.loc[p_ts]),
-                cfg=cfg_a,
+                cfg=eff_cfg_a,
                 adx_1h_prev=adx_1h_aligned.loc[p_ts].to_dict(),
                 obv_prev=obv_15m.loc[p_ts].to_dict(),
                 ema200_dist_prev=ema200_dist_15m.loc[p_ts].to_dict(),
@@ -3117,13 +3282,15 @@ def run_four_algorithmic_bots(
             dt_str = dt_b.strftime("%Y-%m-%d")
             if dt_str <= last_bar_b:
                 continue
+            if cfg_b.exclude_forming_bar and (dt_b + pd.Timedelta(days=1)) > now_naive_utc:
+                continue
             inc_allow_long, _ = _gov_flags()
             em_b = _step_bot_b_closed_bar(
                 pf_b, dt_b, coins, d_slice, d_lo, d_hi, d_rets, d_vols, d_vol_rel,
                 sma20_d, ema12_d, ema26_d, ema50_d, roc14_d, peak15_d, macd_d_df, bb_pb_d, atr_1d, adx_1d,
                 obv_1d=obv_1d, btc_rel_1d=btc_rel_1d, regime_series_1d=reg_series_1d, gatekeeper_cfg=gatekeeper_cfg,
                 allow_long_entries=inc_allow_long,
-                spread_bps_map=spread_bps_map, cross_bps_map=cross_bps_map, cfg_b=cfg_b,
+                spread_bps_map=spread_bps_map, cross_bps_map=cross_bps_map, cfg_b=eff_cfg_b,
             )
             for tr_new in em_b:
                 inc_new_orders.append(_enrich_order_meta(tr_new, pf_b["inception_utc"], pf_b["eq_curve"][-1]))
@@ -3135,11 +3302,13 @@ def run_four_algorithmic_bots(
             ts_str = ts_4h.strftime("%Y-%m-%d %H:%M")
             if ts_str <= last_bar_c:
                 continue
+            if cfg_c.exclude_forming_bar and (ts_4h + pd.Timedelta(hours=4)) > now_naive_utc:
+                continue
             inc_allow_long, inc_allow_short = _gov_flags()
             fr_vec_c = funding_rates_8h if idx_i == last_closed_c_idx else funding_df_4h_c.loc[close_4h_c.index[idx_i - 1]].values
             if idx_i == last_closed_c_idx:
                 oi_vec_c = oi_vol_ratio_vec
-            elif cfg_c.replay_oi_filter and oi_hist_df_4h_c is not None:
+            elif eff_cfg_c.replay_oi_filter and oi_hist_df_4h_c is not None:
                 oi_vec_c = oi_hist_df_4h_c.loc[close_4h_c.index[idx_i - 1], coins].to_numpy(dtype=float)
             else:
                 oi_vec_c = None
@@ -3150,10 +3319,11 @@ def run_four_algorithmic_bots(
                 oi_vol_ratio_vec=oi_vec_c, obv_4h=obv_4h_c, regime_series_4h=reg_series_4h_c,
                 gatekeeper_cfg=gatekeeper_cfg, spread_bps_map=spread_bps_map,
                 cross_bps_map=cross_bps_map, btc_corr_4h=btc_corr_4h_c,
-                open_4h=open_4h_c, cfg_c=cfg_c,
+                open_4h=open_4h_c, cfg_c=eff_cfg_c,
                 allow_long_entries=inc_allow_long,
                 allow_short_entries=inc_allow_short,
                 ema200_4h=ema200_4h_c,
+                funding_intervals_map=funding_intervals_map,
             )
             for tr_new in em_c:
                 inc_new_orders.append(_enrich_order_meta(tr_new, pf_c["inception_utc"], pf_c["eq_curve"][-1]))
@@ -3162,23 +3332,34 @@ def run_four_algorithmic_bots(
         if rec_map["bot_d"]:
             X_cur_inf = feat_tensor_4h[-2]
             last_ens_out = predict_supervised_3class_ensemble(live_champ_bundle, X_cur_inf, regime_probs=cur_reg_4h["probabilities"])
-        for idx_i in range(35, len(close_4h)):
-            ts_4h = close_4h.index[idx_i]
-            ts_str = ts_4h.strftime("%Y-%m-%d %H:%M")
-            if ts_str <= last_bar_d:
-                continue
+        unseen_d_indices = [
+            idx_i for idx_i in range(35, len(close_4h))
+            if close_4h.index[idx_i].strftime("%Y-%m-%d %H:%M") > last_bar_d
+            and (not cfg_d.exclude_forming_bar or (close_4h.index[idx_i] + pd.Timedelta(hours=4)) <= now_naive_utc)
+        ]
+        replay_bundle_d = live_champ_bundle
+        if eff_cfg_d.post_gap_causal_order and rec_map["bot_d"] and len(unseen_d_indices) > 1 and unseen_d_indices[0] >= 48:
+            try:
+                X_pg, yc_pg, yr_pg = _slice_xy_4h(35, max(40, unseen_d_indices[0] - 7))
+                replay_bundle_d = fit_supervised_3class_ensemble(
+                    X_pg, yc_pg, yr_pg, purge_samples=purge_samples_4h, seed=101,
+                    calibrate=calibrate_d, keep_validated_split_models=bool(eff_cfg_d.strict_oos_holdout_model),
+                )
+            except Exception as exc_pg:
+                logger.warning("Aviso preparando bundle causal post-gap BOT D: %s", exc_pg)
+        for idx_i in unseen_d_indices:
             inc_allow_long, _ = _gov_flags()
             em_d, last_ens_out = _step_bot_d_closed_bar(
                 pf_d, idx_i, coins, open_4h, close_4h, low_4h, high_4h,
                 ema9_4h, ema21_4h, ema55_4h, bb_pctb_4h, bb_bw_4h,
                 roc12_4h, roc24_4h, macd_h_4h, rsi_4h, stoch_4h, atr_4h, vol_rel_4h,
-                live_champ_bundle, obv_4h=obv_4h, ema200_dist_4h=ema200_dist_4h,
+                replay_bundle_d, obv_4h=obv_4h, ema200_dist_4h=ema200_dist_4h,
                 range_pos_4h=range_pos_4h, btc_rel_4h=btc_rel_4h, rsi_accel_4h=rsi_accel_4h,
                 regime_series_4h=reg_series_4h, regime_probs=None,
                 spread_bps_map=spread_bps_map, cross_bps_map=cross_bps_map,
                 gatekeeper_cfg=gatekeeper_cfg, regime_probs_df_4h=reg_probs_df_4h,
                 allow_long_entries=inc_allow_long,
-                cfg_d=cfg_d,
+                cfg_d=eff_cfg_d,
             )
             for tr_new in em_d:
                 inc_new_orders.append(_enrich_order_meta(tr_new, pf_d["inception_utc"], pf_d["eq_curve"][-1]))
@@ -3240,19 +3421,24 @@ def run_four_algorithmic_bots(
         eff_atr_a_map = rt_atr_a_raw
         rt_min_leg_a = None
 
+    slip_rt_a = (
+        {c: compute_side_slippage_bps(spread_bps_map[c], eff_cfg_a.slippage_extra_bps, eff_cfg_a.slippage_mode) for c in coins}
+        if eff_cfg_a.slippage_mode == "spread_half_plus"
+        else None
+    )
     slip_rt_b = (
-        {c: compute_side_slippage_bps(spread_bps_map[c], cfg_b.slippage_extra_bps, cfg_b.slippage_mode) for c in coins}
-        if cfg_b.slippage_mode == "spread_half_plus"
+        {c: compute_side_slippage_bps(spread_bps_map[c], eff_cfg_b.slippage_extra_bps, eff_cfg_b.slippage_mode) for c in coins}
+        if eff_cfg_b.slippage_mode == "spread_half_plus"
         else None
     )
     slip_rt_c = (
-        {c: compute_side_slippage_bps(spread_bps_map[c], cfg_c.slippage_extra_bps, cfg_c.slippage_mode) for c in coins}
-        if cfg_c.slippage_mode == "spread_half_plus"
+        {c: compute_side_slippage_bps(spread_bps_map[c], eff_cfg_c.slippage_extra_bps, eff_cfg_c.slippage_mode) for c in coins}
+        if eff_cfg_c.slippage_mode == "spread_half_plus"
         else None
     )
     slip_rt_d = (
-        {c: compute_side_slippage_bps(spread_bps_map[c], cfg_d.slippage_extra_bps, cfg_d.slippage_mode) for c in coins}
-        if cfg_d.slippage_mode == "spread_half_plus"
+        {c: compute_side_slippage_bps(spread_bps_map[c], eff_cfg_d.slippage_extra_bps, eff_cfg_d.slippage_mode) for c in coins}
+        if eff_cfg_d.slippage_mode == "spread_half_plus"
         else None
     )
 
@@ -3260,13 +3446,14 @@ def run_four_algorithmic_bots(
         pf_a, "bot_a", "BOT A", coins, spot_live_map,
         form_lo_15m, form_hi_15m,
         eff_atr_a_map, vol_rel_15m.iloc[-2].to_dict(),
-        now_time_utc, now_ts_iso, cfg_a.fee_rate,
-        trail_activate_atr=cfg_a.trail_activate_atr,
-        trail_dist_atr=cfg_a.trail_dist_atr,
-        trail_floor_mult=cfg_a.trail_floor_mult,
-        partial_tp_atr=cfg_a.partial_tp_atr,
-        partial_tp_frac=cfg_a.partial_tp_frac,
+        now_time_utc, now_ts_iso, eff_cfg_a.fee_rate,
+        trail_activate_atr=eff_cfg_a.trail_activate_atr,
+        trail_dist_atr=eff_cfg_a.trail_dist_atr,
+        trail_floor_mult=eff_cfg_a.trail_floor_mult,
+        partial_tp_atr=eff_cfg_a.partial_tp_atr,
+        partial_tp_frac=eff_cfg_a.partial_tp_frac,
         min_leg_usd=rt_min_leg_a,
+        slippage_bps_map=slip_rt_a,
     )
     for tr_rt in em_rt_a:
         eq_a_rt = float(pf_a["cash_usd"]) + sum(float(pf_a["units"][c]) * spot_live_map[c] for c in coins)
@@ -3331,6 +3518,11 @@ def run_four_algorithmic_bots(
     eq_c_now_anchor, _, _ = calc_futures_account_state(pf_c["units"], pf_c["entry"], float(pf_c["realized_cash_c"]), perp_live_map)
     update_daily_equity_anchor(pf_c, now_ts_utc, eq_c_now_anchor)
     update_daily_equity_anchor(pf_d, now_ts_utc, float(pf_d["cash_usd"]) + sum(float(pf_d["units"][c]) * spot_live_map[c] for c in coins))
+
+    _, cutover_map["bot_a"] = _resolve_bot_cutover(pf_a, coins, cfg_a, legacy_cfg_a, now_cutover_str)
+    _, cutover_map["bot_b"] = _resolve_bot_cutover(pf_b, coins, cfg_b, legacy_cfg_b, now_cutover_str)
+    _, cutover_map["bot_c"] = _resolve_bot_cutover(pf_c, coins, cfg_c, legacy_cfg_c, now_cutover_str)
+    _, cutover_map["bot_d"] = _resolve_bot_cutover(pf_d, coins, cfg_d, legacy_cfg_d, now_cutover_str)
 
     inception_map = {
         "bot_a": str(pf_a["inception_utc"]),
@@ -3893,6 +4085,7 @@ def run_four_algorithmic_bots(
             "dates": dates_a,
             "equity_curve": [round(float(v), 2) for v in eq_a],
             "active_positions": hold_a,
+            "strategy_cutover": cutover_map.get("bot_a", {}),
         },
         "bot_b": {
             "id": "bot_b",
@@ -3912,6 +4105,7 @@ def run_four_algorithmic_bots(
             "dates": dates_b,
             "equity_curve": [round(float(v), 2) for v in eq_b],
             "active_positions": hold_b,
+            "strategy_cutover": cutover_map.get("bot_b", {}),
         },
         "bot_c": {
             "id": "bot_c",
@@ -3931,6 +4125,7 @@ def run_four_algorithmic_bots(
             "dates": dates_c,
             "equity_curve": [round(float(v), 2) for v in eq_c],
             "active_positions": hold_c,
+            "strategy_cutover": cutover_map.get("bot_c", {}),
         },
         "bot_d": {
             "id": "bot_d",
@@ -3950,6 +4145,7 @@ def run_four_algorithmic_bots(
             "dates": dates_d,
             "equity_curve": [round(float(v), 2) for v in eq_d],
             "active_positions": hold_d,
+            "strategy_cutover": cutover_map.get("bot_d", {}),
         },
     }
 
@@ -4711,6 +4907,25 @@ def run_cycle(
     if bot_e_snap is not None:
         suite_items.insert(-1, ("bot_e_summary", bot_e_snap))
 
+    t2_reg = (algo_pack.get("supervisor_3tier") or {}).get("tier2_regime_ensemble") or {}
+    reg_intel = {
+        "code": t2_reg.get("regime_code", "MERCADO_LATERAL"),
+        "label": t2_reg.get("regime_label", "Mercado Lateral"),
+        "cross_vol_pct": t2_reg.get("cross_vol_pct", 1.5),
+    }
+    oracle_src_meta = str((getattr(oracle, "last_intraday_meta", {}) or {}).get("source") or "")
+    intel_offline = (os.environ.get("MARKET_INTEL_OFFLINE", "0") == "1") or (oracle_src_meta == "mock")
+    market_intel_snap = build_market_intelligence_snapshot(
+        market_snapshot=market_snapshot,
+        close_5y=cached_daily.get("close_5y"),
+        regime_info=reg_intel,
+        bot_e_snap=bot_e_snap,
+        okx_base=SETTINGS.okx_base,
+        offline=intel_offline,
+    )
+    suite_items.insert(-1, ("market_intel", market_intel_snap))
+    _atomic_write_json(base_dir / "market_intel.json", market_intel_snap)
+
     _atomic_write_json_stream(
         base_dir / "quant_crypto_suite.json",
         suite_items,
@@ -5263,6 +5478,18 @@ def start_suite_http_server(
                 self._send_json_response(200, b"", cors_origin, send_body=send_body, gz_body=gz, raw_len=raw_len)
                 return
 
+            if clean_path == "/api/market_intel":
+                if not rate_limiter.allow(f"data:{client_ip}", max_hits=90, window_sec=60.0):
+                    self._send_json_response(429, b'{"status":"rate_limited"}', cors_origin, send_body=send_body)
+                    return
+                mi_path = base_dir / "market_intel.json"
+                if mi_path.exists():
+                    raw_len, gz = _cached_file_gz(mi_path)
+                    self._send_json_response(200, b"", cors_origin, send_body=send_body, gz_body=gz, raw_len=raw_len)
+                else:
+                    self._send_json_response(404, b'{"status":"not_found"}', cors_origin, send_body=send_body)
+                return
+
             if clean_path == "/api/bot_e":
                 if not rate_limiter.allow(f"data:{client_ip}", max_hits=60, window_sec=60.0):
                     self._send_json_response(429, b'{"status":"rate_limited"}', cors_origin, send_body=send_body)
@@ -5444,7 +5671,7 @@ def main():
 
     global _BOT_E_RUNNER
     bot_e_runner = None
-    if os.environ.get("BOT_E_ENABLED", "0") == "1":
+    if os.environ.get("BOT_E_ENABLED", "1") != "0":
         from src.strategies.bot_e_runner import BotERunner, sync_bot_e_state_from_remote
 
         if boot_sync_url:
@@ -5453,7 +5680,11 @@ def main():
         bot_e_runner = BotERunner(base_dir=base_dir, cfg=bot_e_cfg, start_thread=True)
         with _BOT_E_LOCK:
             _BOT_E_RUNNER = bot_e_runner
-        logger.info("BOT E activo (paper)")
+        logger.info(
+            "BOT E activo (paper | smart_standby=%s | hold_orders=%s)",
+            bot_e_cfg.smart_standby_enabled,
+            bot_e_cfg.standby_hold_orders,
+        )
 
     coins = list(SETTINGS.basket_coins)
     base_cap = SETTINGS.base_capital_usd

@@ -148,6 +148,12 @@ class BotEConfig:
     reduced_universe: int = 6
     max_closed_trades: int = 300
 
+    # Monitor de Espera Inteligente (Smart Standby): defaults retrocompatibles
+    smart_standby_enabled: bool = False
+    standby_hold_orders: bool = False
+    standby_min_score: int = 82
+    standby_min_liquid_pairs: int = 10
+
     def __post_init__(self) -> None:
         if self.entry_mode not in ("maker", "taker"):
             raise ValueError(f"entry_mode inválido: {self.entry_mode!r}")
@@ -1832,3 +1838,160 @@ class BotEEngine:
         eng.maker_fills = int(data.get("maker_fills", 0))
         eng.last_vetoes = {str(k): str(v) for k, v in (data.get("last_vetoes") or {}).items()}
         return eng
+
+
+def evaluate_scalping_readiness(
+    tickers: Dict[str, Dict[str, Any]],
+    btc_atr_pct: float,
+    btc_funding_8h: Optional[float],
+    now_ts: float,
+    cfg: BotEConfig = BotEConfig(),
+) -> Dict[str, Any]:
+    """
+    Evalúa en tiempo real 5 compuertas cuantitativas de microestructura 5m en OKX USDT-SWAP
+    para decidir si existe ventana óptima de scalping Maker-First o mantener BOT E en espera.
+    """
+    allow_set = {str(x).upper() for x in cfg.universe_allowlist} if cfg.universe_allowlist else None
+    eligible: List[Tuple[float, float, str]] = []
+    all_spreads: List[Tuple[float, float]] = []
+    for coin, tk in (tickers or {}).items():
+        c_u = str(coin).upper()
+        if allow_set is not None and c_u not in allow_set:
+            continue
+        t_usd = float(tk.get("turnover_24h_usd", 0.0) or 0.0)
+        sp_bps = float(tk.get("spread_bps", 99.0) or 99.0)
+        if t_usd > 0.0 and math.isfinite(sp_bps):
+            all_spreads.append((t_usd, sp_bps))
+        if t_usd >= 50_000_000.0 and sp_bps <= 2.5:
+            eligible.append((t_usd, sp_bps, c_u))
+
+    eligible.sort(reverse=True)
+    all_spreads.sort(reverse=True)
+    top10_spreads = [sp for _, sp in all_spreads[:10]]
+    median_top10_sp = float(statistics.median(top10_spreads)) if top10_spreads else 99.0
+
+    n_liq = len(eligible)
+    min_liq = max(1, int(cfg.standby_min_liquid_pairs))
+    g1_ok = n_liq >= min_liq
+    g1_pts = 25.0 if g1_ok else (25.0 * min(1.0, n_liq / float(min_liq)))
+
+    atr_v = max(0.0, float(btc_atr_pct or 0.0))
+    atr_min = 0.0011
+    atr_max = 0.0038
+    g2_ok = atr_min <= atr_v <= atr_max
+    if g2_ok:
+        g2_pts = 25.0
+    elif atr_v < atr_min:
+        g2_pts = 25.0 * min(1.0, atr_v / atr_min) if atr_min > 0 else 0.0
+    else:
+        g2_pts = max(0.0, 25.0 * (1.0 - min(1.0, (atr_v - atr_max) / atr_max)))
+
+    sp_thr = 1.60
+    g3_ok = median_top10_sp <= sp_thr
+    if g3_ok:
+        g3_pts = 20.0
+    else:
+        g3_pts = max(0.0, 20.0 * (1.0 - min(1.0, (median_top10_sp - sp_thr) / 2.5)))
+
+    cost_rt = float(cfg.fee_maker) + float(cfg.fee_taker) + 0.00015
+    edge_ratio = (1.15 * atr_v) / max(cost_rt, 1e-8)
+    edge_thr = 3.0
+    g4_ok = edge_ratio >= edge_thr
+    g4_pts = 20.0 if g4_ok else (20.0 * min(1.0, edge_ratio / edge_thr))
+
+    fr_abs = abs(float(btc_funding_8h or 0.0))
+    sec_in_8h = int(float(now_ts)) % (8 * 3600)
+    near_funding = (sec_in_8h >= (8 * 3600 - 15 * 60)) or (sec_in_8h <= 3 * 60)
+    g5_ok = (fr_abs < 0.00025) and (not near_funding)
+    g5_pts = 10.0 if g5_ok else (4.0 if fr_abs < 0.00045 and not near_funding else 0.0)
+
+    total_score = int(round(max(0.0, min(100.0, g1_pts + g2_pts + g3_pts + g4_pts + g5_pts))))
+    all_ok = bool(g1_ok and g2_ok and g3_ok and g4_ok and g5_ok)
+    ready = bool(all_ok and total_score >= int(cfg.standby_min_score))
+    holding = bool(cfg.smart_standby_enabled and (cfg.standby_hold_orders or not ready))
+
+    blockers: List[str] = []
+    if not g1_ok:
+        blockers.append(f"Liquidez ({n_liq}/{min_liq} pares)")
+    if not g2_ok:
+        blockers.append(f"BTC ATR 5m ({atr_v*100:.3f}% fuera de 0.11%-0.38%)")
+    if not g3_ok:
+        blockers.append(f"Spread top-10 ({median_top10_sp:.2f} bps > 1.60)")
+    if not g4_ok:
+        blockers.append(f"Edge/Costo ({edge_ratio:.2f}x < 3.00x)")
+    if not g5_ok:
+        blockers.append("Ventana/tasa de funding activa" if near_funding else f"Funding elevado ({fr_abs*100:.4f}%)")
+
+    if ready and not cfg.standby_hold_orders:
+        mode_label = "VENTANA ÓPTIMA DETECTADA"
+        rec_es = f"Microestructura favorable ({total_score}/100): scalping Maker-First habilitado."
+    elif ready and cfg.standby_hold_orders:
+        mode_label = "STANDBY · ESPERANDO VENTANA ÓPTIMA 5M"
+        rec_es = f"Puntaje óptimo ({total_score}/100); BOT E permanece en espera activa hasta autorización."
+    else:
+        mode_label = "STANDBY · ESPERANDO VENTANA ÓPTIMA 5M"
+        blk_txt = ", ".join(blockers[:3]) if blockers else "condiciones insuficientes"
+        rec_es = f"Capital de $1,000.00 protegido en espera ({total_score}/100). Bloqueos: {blk_txt}."
+
+    return {
+        "score": total_score,
+        "ready": ready,
+        "hold_orders": holding,
+        "mode_label": mode_label,
+        "qualifying_symbols": [c for _, _, c in eligible[:12]],
+        "qualifying_count": n_liq,
+        "btc_atr_5m_pct": round(atr_v * 100.0, 4),
+        "median_top10_spread_bps": round(median_top10_sp, 3),
+        "net_edge_ratio": round(edge_ratio, 2),
+        "btc_funding_8h_pct": round(float(btc_funding_8h or 0.0) * 100.0, 4),
+        "blockers": blockers,
+        "recommendation_es": rec_es,
+        "gates": [
+            {
+                "id": "liquid_depth",
+                "label": "Profundidad Líquida (≥ $50M & ≤ 2.5 bps)",
+                "passed": g1_ok,
+                "current": f"{n_liq} pares",
+                "target": f"≥ {min_liq} pares",
+                "weight": 25,
+                "points": round(g1_pts, 1),
+            },
+            {
+                "id": "btc_atr_band",
+                "label": "Volatilidad BTC 5m (ATR%)",
+                "passed": g2_ok,
+                "current": f"{atr_v*100:.3f}%",
+                "target": "0.110% – 0.380%",
+                "weight": 25,
+                "points": round(g2_pts, 1),
+            },
+            {
+                "id": "spread_compression",
+                "label": "Spread Mediano Top-10 SWAP",
+                "passed": g3_ok,
+                "current": f"{median_top10_sp:.2f} bps",
+                "target": "≤ 1.60 bps",
+                "weight": 20,
+                "points": round(g3_pts, 1),
+            },
+            {
+                "id": "net_cost_edge",
+                "label": "Múltiplo Edge / Costo Round-Trip",
+                "passed": g4_ok,
+                "current": f"{edge_ratio:.2f}x",
+                "target": "≥ 3.00x",
+                "weight": 20,
+                "points": round(g4_pts, 1),
+            },
+            {
+                "id": "funding_calm",
+                "label": "Calma de Funding 8h",
+                "passed": g5_ok,
+                "current": f"{fr_abs*100:.4f}%" + (" (corte)" if near_funding else ""),
+                "target": "< 0.025% y fuera [-15m,+3m]",
+                "weight": 10,
+                "points": round(g5_pts, 1),
+            },
+        ],
+        "evaluated_utc": iso_utc(now_ts),
+    }

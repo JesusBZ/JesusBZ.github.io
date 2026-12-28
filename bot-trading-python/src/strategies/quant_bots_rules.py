@@ -311,6 +311,17 @@ class BotAConfig:
     rt_use_eff_atr: bool = False
     # Flag Wave-1+: deshabilita el cierre prematuro EMA9/21 para preservar asimetría TP/trailing.
     asymmetric_exit_tuning: bool = False
+    # Flags Wave-3 (defaults preservan replay base bit-a-bit).
+    slippage_mode: str = "none"
+    slippage_extra_bps: float = 1.0
+    max_pair_spread_bps: float = 12.0
+    require_positive_obv: bool = False
+    exclude_forming_bar: bool = False
+    check_entry_bar_sl: bool = False
+
+    def __post_init__(self) -> None:
+        if self.slippage_mode not in ("none", "spread_half_plus"):
+            raise ValueError(f"slippage_mode inválido: {self.slippage_mode!r}")
 
 
 @dataclass(frozen=True)
@@ -320,6 +331,11 @@ class BotBConfig:
     # Flag S4: 'none' (comportamiento actual) | 'spread_half_plus' (spread_bps/2 + extra_bps).
     slippage_mode: str = "none"
     slippage_extra_bps: float = 1.0
+    # Flags Wave-3 (defaults preservan replay base bit-a-bit).
+    disable_contrarian_dip: bool = False
+    max_pair_spread_bps: float = 99.0
+    cppi_dd_scale_enabled: bool = False
+    exclude_forming_bar: bool = False
 
     def __post_init__(self) -> None:
         if self.slippage_mode not in ("none", "spread_half_plus"):
@@ -359,6 +375,12 @@ class BotCConfig:
     streak_cooldown_bars: int = 6
     multi_stop_cooldown_bars: int = 3
     universal_sl_cooldown: bool = False
+    # Flags Wave-3 (defaults preservan replay base bit-a-bit).
+    wire_gatekeeper_risk: bool = False
+    block_lateral_entries: bool = False
+    max_pair_spread_bps: float = 99.0
+    dynamic_funding_interval: bool = False
+    exclude_forming_bar: bool = False
 
     def __post_init__(self) -> None:
         if self.slippage_mode not in ("none", "spread_half_plus"):
@@ -386,6 +408,11 @@ class BotDConfig:
     brier_skill_gate: bool = False
     # Flag Wave-2: impide promover un retador con BSS < -0.05 sobre un campeón sano (BSS >= -0.05).
     bss_promotion_guard: bool = False
+    # Flags Wave-3 (defaults preservan replay base bit-a-bit).
+    max_pair_spread_bps: float = 99.0
+    post_gap_causal_order: bool = False
+    strict_oos_holdout_model: bool = False
+    exclude_forming_bar: bool = False
 
     def __post_init__(self) -> None:
         if self.slippage_mode not in ("none", "spread_half_plus"):
@@ -766,6 +793,10 @@ def step_bot_a_microtrading(
         stop_dist_pct = max(0.0085, (cfg.sl_atr_mult * sl_buf * atr_v_c) / max(px_prev_c, 1e-6))
         sp_val = float(spread_bps_map.get(c_sym, 1.0)) if spread_bps_map is not None else 1.0
         cx_val = float(cross_bps_map.get(c_sym, 2.0)) if cross_bps_map is not None else 2.0
+        if cfg.max_pair_spread_bps < 12.0 and sp_val > cfg.max_pair_spread_bps:
+            return False
+        slip_active_a = cfg.slippage_mode != "none"
+        sbps_a = compute_side_slippage_bps(sp_val, cfg.slippage_extra_bps, cfg.slippage_mode)
         gate_a = evaluate_risk_gatekeeper(
             state["eq_curve"],
             state["day_anchor_eq"],
@@ -780,7 +811,7 @@ def step_bot_a_microtrading(
             tp_pct=tp_ratio * stop_dist_pct,
             sl_pct=stop_dist_pct,
             fee_rate=cfg.fee_rate,
-            slippage_bps=0.0,
+            slippage_bps=sbps_a,
         )
         if not gate_a["approved"]:
             return False
@@ -791,7 +822,10 @@ def step_bot_a_microtrading(
         alloc_usd = min(target_w * eq_est, (eff_risk_pct * eq_est) / stop_dist_pct)
         eff_min_order_usd = max(15.0, float(cfg.min_order_usd) * (eq_est / 1000.0))
         if alloc_usd >= eff_min_order_usd and state["cash_usd"] >= alloc_usd * (1.0 + cfg.fee_rate * 2.0):
-            px_exec = float(np.clip(px_prev_c, b_lo_c, b_hi_c))
+            px_base = float(np.clip(px_prev_c, b_lo_c, b_hi_c))
+            px_exec = apply_adverse_slippage(px_base, "BUY", sp_val, cfg.slippage_extra_bps, cfg.slippage_mode) if slip_active_a else px_base
+            lo_out = min(b_lo_c, px_exec) if slip_active_a else b_lo_c
+            hi_out = max(b_hi_c, px_exec) if slip_active_a else b_hi_c
             fee = alloc_usd * cfg.fee_rate
             qty_new = alloc_usd / px_exec
             state["cash_usd"] -= (alloc_usd + fee)
@@ -806,17 +840,53 @@ def step_bot_a_microtrading(
             state["tp"][c_sym] = px_exec * (1.0 + tp_ratio * stop_dist_pct)
             act_in = "COMPRA IMPULSO 15M/VOLUMEN" if cand_a["setup_trend"] else "COMPRA REBOTE BOLLINGER 15M"
             reg_tag = f" | Reg={regime_code}" if regime_code else ""
-            state["trades"].append({
+            tr_in = {
                 "bot_id": "bot_a", "bot_code": "BOT A",
                 "time_utc": ts.strftime("%Y-%m-%d %H:%M UTC"), "ts_iso": ts.strftime("%Y-%m-%d %H:%M"),
                 "coin": c_sym, "instrument": f"{c_sym}-USDT", "side_type": "BUY",
                 "action": act_in, "units": round(qty_new, 6), "price": fmt_px_dec(px_exec),
-                "bar_low": fmt_px_dec(b_lo_c), "bar_high": fmt_px_dec(b_hi_c),
+                "bar_low": fmt_px_dec(lo_out), "bar_high": fmt_px_dec(hi_out),
                 "sl_price": fmt_px_dec(state["sl"][c_sym]), "tp_price": fmt_px_dec(state["tp"][c_sym]),
                 "volume_rel": round(vrel_c, 2), "notional_usd": round(alloc_usd, 2), "fee_usd": round(fee, 3),
                 "realized_pnl_usd": None, "realized_pnl_pct": None,
                 "telemetry": f"EMA9>21 | ATR={atr_pct_c*100:.2f}% | ADX1H={adx_1h_val_c:.0f} | OBV={obv_val_c:+.2f} | Vol={vrel_c:.2f}x{reg_tag}",
-            })
+            }
+            if slip_active_a:
+                tr_in["slippage_bps"] = round(sbps_a, 3)
+            state["trades"].append(tr_in)
+            if cfg.check_entry_bar_sl and float(bar_close_cur[c_sym]) <= state["sl"][c_sym]:
+                px_sl_base = float(np.clip(float(bar_close_cur[c_sym]), b_lo_c, b_hi_c))
+                px_sl_e = apply_adverse_slippage(px_sl_base, "SELL", sp_val, cfg.slippage_extra_bps, cfg.slippage_mode) if slip_active_a else px_sl_base
+                lo_sl_e = min(b_lo_c, px_sl_e) if slip_active_a else b_lo_c
+                hi_sl_e = max(b_hi_c, px_sl_e) if slip_active_a else b_hi_c
+                gross_e = qty_new * px_sl_e
+                fee_e = gross_e * cfg.fee_rate
+                pnl_ue = gross_e - fee_e - (qty_new * px_exec) - fee
+                pnl_pe = ((px_sl_e / max(px_exec, 1e-8)) - 1.0) * 100.0 - (2.0 * cfg.fee_rate * 100.0)
+                state["cash_usd"] += gross_e - fee_e
+                state["fees_cum"] += fee_e
+                tr_sl_e = {
+                    "bot_id": "bot_a", "bot_code": "BOT A",
+                    "time_utc": ts.strftime("%Y-%m-%d %H:%M UTC"), "ts_iso": ts.strftime("%Y-%m-%d %H:%M"),
+                    "coin": c_sym, "instrument": f"{c_sym}-USDT", "side_type": "SELL",
+                    "action": f"SALIDA STOP-LOSS BARRA ENTRADA ({cfg.sl_atr_mult:.2f}x ATR)",
+                    "units": round(qty_new, 6), "price": fmt_px_dec(px_sl_e),
+                    "bar_low": fmt_px_dec(lo_sl_e), "bar_high": fmt_px_dec(hi_sl_e),
+                    "volume_rel": round(vrel_c, 2), "notional_usd": round(gross_e, 2), "fee_usd": round(fee_e, 3),
+                    "realized_pnl_usd": round(pnl_ue, 2), "realized_pnl_pct": round(pnl_pe, 2),
+                    "telemetry": f"Sin inmunidad barra entrada | Close={fmt_px_dec(bar_close_cur[c_sym])} <= SL={fmt_px_dec(state['sl'][c_sym])}",
+                }
+                if slip_active_a:
+                    tr_sl_e["slippage_bps"] = round(sbps_a, 3)
+                state["trades"].append(tr_sl_e)
+                if int(cfg.sl_cooldown_bars) > 0:
+                    sl_cd_map[c_sym] = bar_step_a + int(cfg.sl_cooldown_bars)
+                state["units"][c_sym] = 0.0
+                state["sl"][c_sym] = 0.0
+                state["tp"][c_sym] = 0.0
+                entry_fee_map[c_sym] = 0.0
+                partial_map[c_sym] = False
+                sl_buf_map[c_sym] = 1.0
             return True
         return False
 
@@ -848,8 +918,14 @@ def step_bot_a_microtrading(
             )
             if b_lo <= state["sl"][c]:
                 sl_lvl = float(state["sl"][c])
+                sp_ex_a = float(spread_bps_map.get(c, 1.0)) if spread_bps_map is not None else 1.0
+                slip_ex_a = cfg.slippage_mode != "none"
+                sbps_ex_a = compute_side_slippage_bps(sp_ex_a, cfg.slippage_extra_bps, cfg.slippage_mode)
                 raw_sl_fill = min(sl_lvl, float(bar_open_cur[c])) if (bar_open_cur is not None and c in bar_open_cur) else sl_lvl
-                px_exec = float(np.clip(raw_sl_fill, b_lo, b_hi))
+                px_sl_base = float(np.clip(raw_sl_fill, b_lo, b_hi))
+                px_exec = apply_adverse_slippage(px_sl_base, "SELL", sp_ex_a, cfg.slippage_extra_bps, cfg.slippage_mode) if slip_ex_a else px_sl_base
+                lo_ex = min(b_lo, px_exec) if slip_ex_a else b_lo
+                hi_ex = max(b_hi, px_exec) if slip_ex_a else b_hi
                 gross = qty * px_exec
                 fee = gross * cfg.fee_rate
                 ent_fee = float(entry_fee_map.get(c, 0.0))
@@ -859,16 +935,19 @@ def step_bot_a_microtrading(
                 state["cash_usd"] += gross - fee
                 state["fees_cum"] += fee
                 act_lbl = "TOMA TRAILING ATR" if px_exec > state["entry"][c] else f"SALIDA STOP-LOSS ({cfg.sl_atr_mult:.2f}x ATR)"
-                state["trades"].append({
+                tr_sl_a = {
                     "bot_id": "bot_a", "bot_code": "BOT A",
                     "time_utc": ts.strftime("%Y-%m-%d %H:%M UTC"), "ts_iso": ts.strftime("%Y-%m-%d %H:%M"),
                     "coin": c, "instrument": f"{c}-USDT", "side_type": "SELL",
                     "action": act_lbl, "units": round(qty, 6), "price": fmt_px_dec(px_exec),
-                    "bar_low": fmt_px_dec(b_lo), "bar_high": fmt_px_dec(b_hi),
+                    "bar_low": fmt_px_dec(lo_ex), "bar_high": fmt_px_dec(hi_ex),
                     "volume_rel": round(vrel, 2), "notional_usd": round(gross, 2), "fee_usd": round(fee, 3),
                     "realized_pnl_usd": round(pnl_u, 2), "realized_pnl_pct": round(pnl_p, 2),
                     "telemetry": f"EMA9/21={(e9/max(e21,1e-8)-1)*100:+.2f}% | %B={pb:.2f} | Mom={roc10:+.1f}% | Vol={vrel:.2f}x",
-                })
+                }
+                if slip_ex_a:
+                    tr_sl_a["slippage_bps"] = round(sbps_ex_a, 3)
+                state["trades"].append(tr_sl_a)
                 if px_exec <= state["entry"][c] and int(cfg.sl_cooldown_bars) > 0:
                     sl_cd_map[c] = bar_step_a + int(cfg.sl_cooldown_bars)
                 state["units"][c] = 0.0
@@ -883,7 +962,13 @@ def step_bot_a_microtrading(
                     px_target = max(tp_lvl, float(bar_open_cur[c])) if (bar_open_cur is not None and c in bar_open_cur) else tp_lvl
                 else:
                     px_target = float(bar_open_cur[c]) if (bar_open_cur is not None and c in bar_open_cur) else px_prev
-                px_exec = float(np.clip(px_target, b_lo, b_hi))
+                sp_tp_a = float(spread_bps_map.get(c, 1.0)) if spread_bps_map is not None else 1.0
+                slip_tp_a = cfg.slippage_mode != "none"
+                sbps_tp_a = compute_side_slippage_bps(sp_tp_a, cfg.slippage_extra_bps, cfg.slippage_mode)
+                px_tp_base = float(np.clip(px_target, b_lo, b_hi))
+                px_exec = apply_adverse_slippage(px_tp_base, "SELL", sp_tp_a, cfg.slippage_extra_bps, cfg.slippage_mode) if slip_tp_a else px_tp_base
+                lo_tp = min(b_lo, px_exec) if slip_tp_a else b_lo
+                hi_tp = max(b_hi, px_exec) if slip_tp_a else b_hi
                 gross = qty * px_exec
                 fee = gross * cfg.fee_rate
                 ent_fee = float(entry_fee_map.get(c, 0.0))
@@ -893,16 +978,19 @@ def step_bot_a_microtrading(
                 state["cash_usd"] += gross - fee
                 state["fees_cum"] += fee
                 act_lbl = f"TOMA DE BENEFICIO ({cfg.tp_atr_mult:.2f}x ATR)" if b_hi >= state["tp"][c] else "SALIDA CRUCE EMA 9/21"
-                state["trades"].append({
+                tr_tp_a = {
                     "bot_id": "bot_a", "bot_code": "BOT A",
                     "time_utc": ts.strftime("%Y-%m-%d %H:%M UTC"), "ts_iso": ts.strftime("%Y-%m-%d %H:%M"),
                     "coin": c, "instrument": f"{c}-USDT", "side_type": "SELL",
                     "action": act_lbl, "units": round(qty, 6), "price": fmt_px_dec(px_exec),
-                    "bar_low": fmt_px_dec(b_lo), "bar_high": fmt_px_dec(b_hi),
+                    "bar_low": fmt_px_dec(lo_tp), "bar_high": fmt_px_dec(hi_tp),
                     "volume_rel": round(vrel, 2), "notional_usd": round(gross, 2), "fee_usd": round(fee, 3),
                     "realized_pnl_usd": round(pnl_u, 2), "realized_pnl_pct": round(pnl_p, 2),
                     "telemetry": f"EMA9/21={(e9/max(e21,1e-8)-1)*100:+.2f}% | %B={pb:.2f} | RSI={rv:.1f} | Vol={vrel:.2f}x",
-                })
+                }
+                if slip_tp_a:
+                    tr_tp_a["slippage_bps"] = round(sbps_tp_a, 3)
+                state["trades"].append(tr_tp_a)
                 state["units"][c] = 0.0
                 state["sl"][c] = 0.0
                 state["tp"][c] = 0.0
@@ -991,7 +1079,7 @@ def step_bot_a_microtrading(
                 and (48.0 <= rv <= 70.0)
                 and (0.50 <= pb <= 0.90)
                 and (vrel >= cfg.min_vol_rel_trend)
-                and (obv_val >= -0.08)
+                and (obv_val >= (0.02 if cfg.require_positive_obv else -0.08))
                 and (e200_d <= 0.35)
             )
             rebound_regime_ok = (regime_code != "TENDENCIA_BAJISTA") and (e21_1h >= e55_1h * 0.990)
@@ -1006,7 +1094,7 @@ def step_bot_a_microtrading(
                 and (px_prev > e9 * 0.996)
                 and (rv < 46.0)
                 and (vrel >= cfg.min_vol_rel_rebound)
-                and (obv_val >= -0.18)
+                and (obv_val >= (-0.02 if cfg.require_positive_obv else -0.18))
             )
 
             if setup_trend or setup_bb_reclaim:
@@ -1062,6 +1150,7 @@ def step_bot_b_daily(
     obv_y: Optional[np.ndarray] = None,
     btc_rel_y: Optional[np.ndarray] = None,
     regime_code: Optional[str] = None,
+    disable_contrarian_dip: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray, bool]:
     """Calcula vector de pesos diarios de BOT B con Markowitz/GARCH sin doble penalización, SLSQP sobre subconjunto alcista, penalización L1 y salida Chandelier ATR."""
     n_assets = len(coins)
@@ -1141,7 +1230,7 @@ def step_bot_b_daily(
             s_opt = float(np.sum(x_opt))
             if s_opt > 1e-6:
                 wb[idx_bull] = (x_opt / s_opt) * eff_exp
-    else:
+    elif not disable_contrarian_dip:
         obv_gate = (obv_arr >= 0.0) if obv_y is not None else np.ones(n_assets, dtype=bool)
         oversold_b = np.where((pb_y < 0.16) & (mh_y > -0.35) & obv_gate)[0]
         if len(oversold_b) > 0 and regime_code in (None, "TENDENCIA_ALCISTA", "MERCADO_LATERAL"):
@@ -1235,6 +1324,7 @@ def step_bot_c_futures(
     profit_shield: bool = False,
     entry_risk_scale: float = 1.0,
     block_new_entries: bool = False,
+    block_lateral_entries: bool = False,
 ) -> np.ndarray:
     """Calcula pesos direccionales (Largos > 0 y Cortos < 0) de BOT C dimensionados sobre stop real 2.85x ATR, carry 8h efectivo (550x), OI y tope <= 1.05x."""
     n_assets = len(px_v)
@@ -1362,6 +1452,11 @@ def step_bot_c_futures(
                 wc[j] = 0.0
             if wc[j] != 0.0:
                 wc[j] = 0.0 if block_new_entries else (wc[j] * float(entry_risk_scale))
+    if block_lateral_entries and regime_code == "MERCADO_LATERAL":
+        for j in range(n_assets):
+            was_open = prev_arr is not None and abs(prev_arr[j]) > 0.04 and (prev_arr[j] * wc[j] > 0.0)
+            if not was_open:
+                wc[j] = 0.0
     return wc
 
 
@@ -1928,6 +2023,7 @@ def fit_supervised_3class_ensemble(
     purge_samples: int = 48,
     seed: int = 101,
     calibrate: bool = False,
+    keep_validated_split_models: bool = False,
 ) -> Dict[str, Any]:
     """
     Entrena el Ensemble Supervisado de 3 Probabilidades (Bajista=0, Lateral=1, Alcista=2)
@@ -1959,9 +2055,13 @@ def fit_supervised_3class_ensemble(
     brier_skill = 1.0 - (brier / max(base_brier, 1e-8))
 
     full_models = (
-        _fit_supervised_3class_models(X_arr.copy(), yc_arr.copy(), yr_arr.copy(), seed=seed)
-        if len(X_arr) > len(X_tr)
-        else oos_bundle
+        oos_bundle
+        if keep_validated_split_models
+        else (
+            _fit_supervised_3class_models(X_arr.copy(), yc_arr.copy(), yr_arr.copy(), seed=seed)
+            if len(X_arr) > len(X_tr)
+            else oos_bundle
+        )
     )
     del X_arr, X_tr
     bundle = {

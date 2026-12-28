@@ -180,6 +180,223 @@
   }
 
   // =========================================================================
+  // 2B. Subtle Business Intelligence & Data Science Animated Canvas Overlay
+  // =========================================================================
+  function initHeroBiAnalyticsCanvas() {
+    const canvas = document.getElementById('heroBiCanvas');
+    const container = document.getElementById('showcaseSlider');
+    if (!canvas || !container) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const nodeColors = ['#D9C29A', '#38BDF8', '#34D399', '#93C5FD'];
+    let w = 0;
+    let h = 0;
+    let dpr = 1;
+    let nodes = [];
+    let pulses = [];
+    let tPhase = 0;
+    let rafId = null;
+    let inView = true;
+
+    function seedNodes() {
+      nodes = [];
+      for (let i = 0; i < 38; i++) {
+        nodes.push({
+          x: (0.10 + Math.random() * 0.88) * w,
+          y: (0.06 + Math.random() * 0.86) * h,
+          vx: (Math.random() < 0.5 ? -1 : 1) * (0.26 + Math.random() * 0.16),
+          vy: (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.16),
+          r: 1.9 + Math.random() * 1.3,
+          a: 0.36 + Math.random() * 0.26,
+          color: nodeColors[i % nodeColors.length]
+        });
+      }
+      pulses = [
+        { from: 0, to: 1, p: 0.0, speed: 0.0085 },
+        { from: 4, to: 5, p: 0.18, speed: 0.0072 },
+        { from: 9, to: 10, p: 0.36, speed: 0.0080 },
+        { from: 13, to: 14, p: 0.54, speed: 0.0068 },
+        { from: 18, to: 19, p: 0.72, speed: 0.0076 },
+        { from: 24, to: 25, p: 0.88, speed: 0.0074 }
+      ];
+    }
+
+    function resize() {
+      const rect = container.getBoundingClientRect();
+      w = Math.max(1, Math.round(rect.width));
+      h = Math.max(1, Math.round(rect.height));
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!nodes.length) seedNodes();
+      else {
+        nodes.forEach((n) => {
+          n.x = Math.min(w * 0.98, Math.max(w * 0.10, n.x));
+          n.y = Math.min(h * 0.92, Math.max(h * 0.06, n.y));
+        });
+      }
+    }
+
+    function drawWave(yBaseFrac, amp, freq, phaseOffset, strokeStyle) {
+      ctx.beginPath();
+      const startX = w * 0.24;
+      for (let x = startX; x <= w; x += 14) {
+        const norm = (x - startX) / Math.max(1, w - startX);
+        const y = h * yBaseFrac
+          + Math.sin(norm * freq + tPhase + phaseOffset) * amp
+          + Math.cos(norm * freq * 0.52 - tPhase * 0.7) * (amp * 0.42);
+        if (x === startX) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+    }
+
+    function renderFrame(advance) {
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. Two subtle drifting regression waves across mid-lower right
+      drawWave(0.66, 15, 5.2, 0.0, 'rgba(56, 189, 248, 0.22)');
+      drawWave(0.71, 11, 4.1, 1.4, 'rgba(217, 194, 154, 0.16)');
+
+      if (advance) {
+        tPhase += 0.011;
+        nodes.forEach((n) => {
+          n.x += n.vx;
+          n.y += n.vy;
+          if (n.x < w * 0.10 || n.x > w * 0.98) n.vx *= -1;
+          if (n.y < h * 0.06 || n.y > h * 0.92) n.vy *= -1;
+        });
+      }
+
+      // 2. Correlation edges (< 155px)
+      const activePairs = [];
+      ctx.lineWidth = 0.95;
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const dx = nodes[i].x - nodes[j].x;
+          const dy = nodes[i].y - nodes[j].y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 155) {
+            const alpha = (1 - dist / 155) * 0.26;
+            ctx.beginPath();
+            ctx.moveTo(nodes[i].x, nodes[i].y);
+            ctx.lineTo(nodes[j].x, nodes[j].y);
+            ctx.strokeStyle = `rgba(147, 197, 253, ${alpha.toFixed(3)})`;
+            ctx.stroke();
+            if (activePairs.length < 30) activePairs.push([i, j]);
+          }
+        }
+      }
+
+      // 3. Six glowing traveling pulses along active edges
+      if (activePairs.length) {
+        pulses.forEach((pl, idx) => {
+          if (advance) pl.p += pl.speed;
+          if (pl.p >= 1 || pl.from >= nodes.length || pl.to >= nodes.length) {
+            const pair = activePairs[(idx * 3 + Math.floor(Math.random() * activePairs.length)) % activePairs.length];
+            pl.from = pair[0];
+            pl.to = pair[1];
+            pl.p = 0;
+          }
+          const a = nodes[pl.from];
+          const b = nodes[pl.to];
+          const px = a.x + (b.x - a.x) * pl.p;
+          const py = a.y + (b.y - a.y) * pl.p;
+          const pCol = idx % 2 === 0 ? '#D9C29A' : '#38BDF8';
+          ctx.save();
+          ctx.globalAlpha = 0.30;
+          ctx.beginPath();
+          ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+          ctx.fillStyle = pCol;
+          ctx.fill();
+          ctx.globalAlpha = 0.78;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = pCol;
+          ctx.fill();
+          ctx.restore();
+        });
+      }
+
+      // 4. Quantitative nodes with soft halo
+      nodes.forEach((n) => {
+        ctx.save();
+        ctx.globalAlpha = n.a * 0.42;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r * 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = n.color;
+        ctx.fill();
+
+        ctx.globalAlpha = n.a;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+        ctx.fillStyle = n.color;
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function stopLoop() {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function tick() {
+      if (!inView || document.hidden) {
+        rafId = null;
+        return;
+      }
+      renderFrame(true);
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function startLoop() {
+      if (prefersReduced || rafId !== null || !inView || document.hidden) return;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    resize();
+    renderFrame(false);
+
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        resize();
+        if (prefersReduced || rafId === null) renderFrame(false);
+      }).observe(container);
+    } else {
+      window.addEventListener('resize', () => {
+        resize();
+        if (prefersReduced || rafId === null) renderFrame(false);
+      });
+    }
+
+    if (window.IntersectionObserver) {
+      new IntersectionObserver((entries) => {
+        inView = !!(entries[0] && entries[0].isIntersecting);
+        if (inView) startLoop();
+        else stopLoop();
+      }, { threshold: 0.05 }).observe(container);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopLoop();
+      else startLoop();
+    });
+
+    startLoop();
+  }
+
+  // =========================================================================
   // 3. Instant Search & Category Filter System
   // =========================================================================
   function initSearchAndFilter() {
@@ -3111,6 +3328,7 @@
   function initAll() {
     initNavigation();
     initHeroSlider();
+    initHeroBiAnalyticsCanvas();
     initPostsCarousel();
     initSearchAndFilter();
     initCodeCopyButtons();

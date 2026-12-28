@@ -595,14 +595,25 @@ class MultiExchangeCryptoOracle:
                 pass
             return oi_res
 
-        def _fetch_okx_fr(c_sym: str) -> Tuple[str, float]:
+        def _fetch_okx_fr(c_sym: str) -> Tuple[str, float, int]:
             try:
                 fr_data = self._get_json(f"{self.okx_base}/api/v5/public/funding-rate?instId={c_sym}-USDT-SWAP").get("data", [])
                 if fr_data:
-                    return c_sym, float(fr_data[0].get("fundingRate") or 0.0)
+                    row0 = fr_data[0]
+                    fr_val = float(row0.get("fundingRate") or 0.0)
+                    ft_ms = int(_safe_finite_float(row0.get("fundingTime"), 0.0))
+                    nft_ms = int(_safe_finite_float(row0.get("nextFundingTime"), 0.0))
+                    iv_h = 8
+                    if nft_ms > ft_ms > 0:
+                        raw_h = int(round((nft_ms - ft_ms) / 3_600_000.0))
+                        if raw_h in (1, 2, 4, 8):
+                            iv_h = raw_h
+                    return c_sym, fr_val, iv_h
             except Exception:
                 pass
-            return c_sym, 0.0001
+            return c_sym, 0.0001, 8
+
+        funding_interval_map: Dict[str, int] = {}
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             fut_bybit_ref = pool.submit(_fetch_bybit_ref)
@@ -640,8 +651,9 @@ class MultiExchangeCryptoOracle:
                 if spot_map:
                     source_used = "OKX API v5"
                 for f_fr in fut_frs:
-                    c_sym, fr_val = f_fr.result()
+                    c_sym, fr_val, iv_h = f_fr.result()
                     funding_map[c_sym] = fr_val
+                    funding_interval_map[c_sym] = iv_h
             except Exception as exc:
                 logger.warning("Conmutando consulta primaria desde OKX (%s)", exc)
 
@@ -846,6 +858,7 @@ class MultiExchangeCryptoOracle:
                 "basis_bps": round(basis_bps, 2),
                 "funding_rate_8h_pct": round(fr_8h * 100.0, 4),
                 "funding_annual_pct": round(fr_8h * 3.0 * 365.0 * 100.0, 2),
+                "funding_interval_hours": int(funding_interval_map.get(c, 8)),
                 "open_interest_usd": round(oi_usd, 0),
                 "oi_change_cycle_pct": round(oi_chg_pct, 3),
                 "oi_vol_ratio": round(oi_vol_ratio, 3),

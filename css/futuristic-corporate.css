@@ -344,19 +344,23 @@ button {
    ========================================================================== */
 
 .hero-showcase-section {
-  padding: 2rem 0 1.5rem 0;
+  padding: 0.85rem clamp(14px, 1.8vw, 26px) 1.15rem;
+  width: 100%;
 }
 
 .showcase-slider-wrapper {
   position: relative;
   width: 100%;
-  border-radius: var(--radius-lg);
+  max-width: 100%;
+  border-radius: 14px;
   overflow: hidden;
   background: #0B1B33;
   box-shadow: var(--shadow-xl);
-  border: 1px solid rgba(226, 232, 240, 0.8);
-  aspect-ratio: 21 / 9;
-  min-height: 380px;
+  border: 1px solid rgba(184, 149, 90, 0.36);
+  border-bottom: 2px solid rgba(184, 149, 90, 0.58);
+  aspect-ratio: auto;
+  height: clamp(430px, 37vw, 545px);
+  min-height: 420px;
 }
 
 .showcase-slide {
@@ -404,20 +408,104 @@ button {
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    90deg, 
-    rgba(11, 27, 51, 0.92) 0%, 
-    rgba(11, 27, 51, 0.70) 45%, 
-    rgba(11, 27, 51, 0.25) 100%
+    90deg,
+    rgba(7, 19, 38, 0.90) 0%,
+    rgba(11, 27, 51, 0.68) 42%,
+    rgba(11, 27, 51, 0.20) 76%,
+    rgba(7, 19, 38, 0.44) 100%
   );
   z-index: 3;
 }
 
+/* Subtle Animated Business Intelligence & Data Science Overlay */
+.hero-bi-analytics-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.hero-bi-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.45) 24%, rgba(0, 0, 0, 0.92) 48%, #000 100%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.45) 24%, rgba(0, 0, 0, 0.92) 48%, #000 100%);
+}
+
+.hero-bi-grid-mesh {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(147, 197, 253, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(147, 197, 253, 0.055) 1px, transparent 1px);
+  background-size: 38px 38px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.08) 26%, rgba(0, 0, 0, 0.78) 52%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.08) 26%, rgba(0, 0, 0, 0.78) 52%, #000 100%);
+  overflow: hidden;
+}
+
+.hero-bi-grid-mesh::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24%;
+  left: -30%;
+  background: linear-gradient(90deg, transparent 0%, rgba(56, 189, 248, 0.09) 50%, transparent 100%);
+  animation: heroBiScan 11s ease-in-out infinite;
+}
+
+@keyframes heroBiScan {
+  0% { transform: translateX(0); opacity: 0; }
+  12% { opacity: 0.75; }
+  88% { opacity: 0.75; }
+  100% { transform: translateX(560%); opacity: 0; }
+}
+
+.hero-bi-trend-svg {
+  position: absolute;
+  right: clamp(4.2rem, 5.2vw, 5.5rem);
+  bottom: 2.55rem;
+  width: 230px;
+  height: 52px;
+  opacity: 0.56;
+  overflow: visible;
+}
+
+.hero-bi-forecast-path {
+  stroke-dasharray: 6 4;
+  animation: heroBiFlow 9s linear infinite;
+}
+
+@keyframes heroBiFlow {
+  0% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -100; }
+}
+
+.hero-bi-node-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heroBiNodePulse 3.2s ease-in-out infinite;
+}
+
+.hero-bi-node-pulse.delay-1 { animation-delay: 0.9s; }
+.hero-bi-node-pulse.delay-2 { animation-delay: 1.8s; }
+
+@keyframes heroBiNodePulse {
+  0%, 100% { transform: scale(1); opacity: 0.65; }
+  50% { transform: scale(1.65); opacity: 1; }
+}
+
 .slide-content-box {
   position: absolute;
-  left: 3.5rem;
+  left: clamp(4.2rem, 5.2vw, 5.5rem);
   bottom: 4.5rem;
-  max-width: 620px;
-  z-index: 4;
+  max-width: 640px;
+  z-index: 6;
   color: var(--text-inverse);
 }
 
@@ -482,11 +570,11 @@ button {
 }
 
 .slider-nav-btn.prev {
-  left: 1.25rem;
+  left: clamp(1rem, 2vw, 2rem);
 }
 
 .slider-nav-btn.next {
-  right: 1.25rem;
+  right: clamp(1rem, 2vw, 2rem);
 }
 
 .slider-nav-btn svg {
@@ -502,9 +590,9 @@ button {
 /* Progress Pills Bar */
 .slider-progress-bar-container {
   position: absolute;
-  bottom: 1.5rem;
-  left: 3.5rem;
-  right: 3.5rem;
+  bottom: 1.45rem;
+  left: clamp(4.2rem, 5.2vw, 5.5rem);
+  right: clamp(4.2rem, 5.2vw, 5.5rem);
   display: flex;
   gap: 0.65rem;
   z-index: 10;
@@ -1726,7 +1814,9 @@ button {
 
 @media (max-width: 1024px) {
   .showcase-slider-wrapper {
-    aspect-ratio: 16 / 9;
+    aspect-ratio: auto;
+    height: clamp(360px, 46vw, 440px);
+    min-height: 360px;
   }
   .slide-title {
     font-size: 1.85rem;
@@ -1763,8 +1853,12 @@ button {
     display: flex;
   }
   .showcase-slider-wrapper {
-    aspect-ratio: 4 / 3;
-    min-height: 320px;
+    aspect-ratio: auto;
+    height: 350px;
+    min-height: 330px;
+  }
+  .hero-bi-trend-svg {
+    display: none;
   }
   .slide-content-box {
     left: 1.5rem;

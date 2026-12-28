@@ -4,7 +4,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <script>
+    if (window.location.protocol === 'https:') {
+      var _cspMeta = document.createElement('meta');
+      _cspMeta.setAttribute('http-equiv', 'Content-Security-Policy');
+      _cspMeta.setAttribute('content', 'upgrade-insecure-requests');
+      document.head.appendChild(_cspMeta);
+    }
+  </script>
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
 <meta http-equiv="Permissions-Policy" content="camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()">
 
@@ -249,6 +257,7 @@
   <!-- Core Stylesheets -->
   <link rel="stylesheet" href="../css/futuristic-corporate.css?v=20261123e" />
   <link rel="stylesheet" href="../css/post-enhancement.css?v=20261122a" />
+  <link rel="stylesheet" href="intel_modals.css?v=20261228a" />
 
   <!-- Plotly.js Local Engine -->
   <script defer src="../site_libs/plotly-main-1.52.2/plotly-latest.min.js"></script>
@@ -335,19 +344,24 @@
       100% { transform: translateX(-50%); }
     }
     .crypto-book-card {
-      width: 252px;
+      width: 262px;
       flex-shrink: 0;
+      cursor: pointer;
       background: rgba(16, 35, 66, 0.92);
       border: 1px solid rgba(184, 149, 90, 0.44);
       border-top: 2.5px solid #B8955A;
       border-radius: 11px;
-      padding: 0.65rem 0.85rem;
+      padding: 0.62rem 0.82rem 0.56rem 0.82rem;
       color: #FFFFFF;
       display: flex;
       flex-direction: column;
-      gap: 0.28rem;
+      gap: 0.25rem;
       box-shadow: 0 6px 16px rgba(2, 6, 23, 0.36);
-      transition: border-color 0.25s ease, background-color 0.25s ease;
+      transition: border-color 0.25s ease, background-color 0.25s ease, transform 0.2s ease;
+    }
+    .crypto-book-card:hover {
+      border-color: #D9C29A;
+      transform: translateY(-1px);
     }
     .crypto-book-card.tick-up {
       border-color: #10B981;
@@ -403,12 +417,39 @@
     .cbc-range {
       display: flex;
       justify-content: space-between;
+      gap: 0.35rem;
       font-family: 'JetBrains Mono', Consolas, monospace;
-      font-size: 0.65rem;
+      font-size: 0.63rem;
       color: #94A3B8;
       border-top: 1px solid rgba(199, 210, 227, 0.14);
-      padding-top: 0.25rem;
+      padding-top: 0.24rem;
+      white-space: nowrap;
     }
+    .cbc-spark-row {
+      margin-top: 0.18rem;
+      padding-top: 0.22rem;
+      border-top: 1px solid rgba(199, 210, 227, 0.10);
+      display: flex;
+      flex-direction: column;
+      gap: 0.12rem;
+    }
+    .cbc-spark-svg {
+      display: block;
+      width: 100%;
+      height: 34px;
+      overflow: visible;
+    }
+    .cbc-spark-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 0.59rem;
+      color: #8EA3C0;
+      letter-spacing: 0.01em;
+    }
+    .cbc-spark-meta .up { color: #6EE7B7; font-weight: 700; }
+    .cbc-spark-meta .down { color: #FDA4AF; font-weight: 700; }
 
     /* =========================================================================
        KPIs Y TABLA DE CONTENIDO
@@ -1838,6 +1879,60 @@
         </div>
       </div>
 
+      <!-- MÓDULO ANALÍTICO — 8 MÓDULOS MODALES INTERACTIVOS -->
+      <section class="jbz-intel-dock" id="jbzIntelDock" aria-label="Módulo analítico interactivo">
+        <div class="jbz-dock-head">
+          <div>
+            <div class="jbz-dock-title"><span class="jbz-gold-dot"></span>Módulo Analítico</div>
+          </div>
+          <div class="jbz-dock-badges">
+            <span class="jbz-pill-badge cyan" id="jbzDockStandbyBadge" title="Abrir Reglas y Resultados del BOT E">Bot E: --/100</span>
+          </div>
+        </div>
+        <div class="jbz-dock-grid">
+          <button type="button" class="jbz-dock-btn" data-open-modal="macro">
+            <span class="jbz-dock-btn-kicker">Módulo 01</span>
+            <span class="jbz-dock-btn-title">Pulso Macro &amp; AI Pulse</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockMacroVal">Cap. · Dom. · F&amp;G</span>
+          </button>
+          <button type="button" class="jbz-dock-btn emerald" data-open-modal="portfolio">
+            <span class="jbz-dock-btn-kicker">Módulo 02</span>
+            <span class="jbz-dock-btn-title">Cartera &amp; Asignación</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockPortVal">$4,000.00 base</span>
+          </button>
+          <button type="button" class="jbz-dock-btn cyan" data-open-modal="trending">
+            <span class="jbz-dock-btn-kicker">Módulo 03</span>
+            <span class="jbz-dock-btn-title">Tendencia &amp; Watchlist</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockTrendVal">16 activos</span>
+          </button>
+          <button type="button" class="jbz-dock-btn amber" data-open-modal="insights">
+            <span class="jbz-dock-btn-kicker">Módulo 04</span>
+            <span class="jbz-dock-btn-title">Líderes, AI &amp; Bot E</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockBotEVal">Score --/100</span>
+          </button>
+          <button type="button" class="jbz-dock-btn blue" data-open-modal="flow">
+            <span class="jbz-dock-btn-kicker">Módulo 05</span>
+            <span class="jbz-dock-btn-title">Flujo 24h &amp; Bloques</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockFlowVal">Flujo neto 24h</span>
+          </button>
+          <button type="button" class="jbz-dock-btn emerald" data-open-modal="spot">
+            <span class="jbz-dock-btn-kicker">Módulo 06</span>
+            <span class="jbz-dock-btn-title">Terminal Spot</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockSpotVal">Precios &amp; Libro L2</span>
+          </button>
+          <button type="button" class="jbz-dock-btn coral" data-open-modal="futures">
+            <span class="jbz-dock-btn-kicker">Módulo 07</span>
+            <span class="jbz-dock-btn-title">Terminal Futuros</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockFutVal">USDT-SWAP · BOT C</span>
+          </button>
+          <button type="button" class="jbz-dock-btn amber" data-open-modal="risk">
+            <span class="jbz-dock-btn-kicker">Módulo 08</span>
+            <span class="jbz-dock-btn-title">Riesgo &amp; Drawdown</span>
+            <span class="jbz-dock-btn-meta" id="jbzDockRiskVal">Score · HHI · DD</span>
+          </button>
+        </div>
+      </section>
+
       <!-- RESUMEN EJECUTIVO BILINGÜE EN INGLÉS (SEO + ALCANCE GLOBAL) -->
       <section id="sec-english-abstract" lang="en" class="en-abstract-card" aria-label="Executive Abstract in English">
         <h2 class="en-abstract-title">Executive Abstract &mdash; Algorithmic Crypto Trading Bots &amp; Quantitative Portfolio Optimization in Python</h2>
@@ -2802,8 +2897,12 @@
         var host = String(window.location.hostname || '').toLowerCase();
         var isLocalHost = (host === '127.0.0.1' || host === 'localhost');
         var qp = new URLSearchParams(window.location.search || '').get('api') || '';
-        if (isLocalHost && /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/?$/i.test(qp)) {
-          base = qp.trim();
+        if (isLocalHost) {
+          if (/^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/?$/i.test(qp)) {
+            base = qp.trim();
+          } else {
+            base = 'http://127.0.0.1:10000';
+          }
         }
       } catch (e) {}
       if (base) {
@@ -3262,45 +3361,204 @@
     }
 
     // =========================================================================
-    // 2. BANDA DE TARJETAS DE LIBROS PÚBLICOS Y ACTUALIZACIÓN CONTINUA DE INTERFAZ
+    // 2. BANDA DE TARJETAS DE LIBROS PÚBLICOS (IN-PLACE DOM + SPARKLINE 7D)
     // =========================================================================
+    var lastLightFlushTs = 0;
+    var lastHeavyPlotTs = 0;
+    var lastSparkDrawTs = 0;
+    var lastLogSig = '';
+    var lastLogTs = 0;
+    var marqueeBuilt = false;
+    var lastIntelTsForSpark = '';
+
+    function isElNearViewport(id) {
+      var el = document.getElementById(id);
+      if (!el) return false;
+      var r = el.getBoundingClientRect();
+      var vh = window.innerHeight || 900;
+      return r.bottom >= -260 && r.top <= vh + 260;
+    }
+
+    function getCoin7dSeries(coin, livePrice) {
+      var arr = [];
+      if (SUITE && SUITE.market_intel && Array.isArray(SUITE.market_intel.trending_assets)) {
+        var found = null;
+        for (var i = 0; i < SUITE.market_intel.trending_assets.length; i++) {
+          var row = SUITE.market_intel.trending_assets[i];
+          if (row && (row.symbol === coin || row.coin === coin)) { found = row; break; }
+        }
+        if (found && Array.isArray(found.sparkline_7d) && found.sparkline_7d.length >= 2) {
+          arr = found.sparkline_7d.map(Number).filter(function(v) { return isFinite(v) && v > 0; });
+        }
+      }
+      if (arr.length < 2 && SUITE && SUITE.market_candles_4h && SUITE.market_candles_4h[coin] && Array.isArray(SUITE.market_candles_4h[coin].close)) {
+        arr = SUITE.market_candles_4h[coin].close.slice(-42).map(Number).filter(function(v) { return isFinite(v) && v > 0; });
+      }
+      if (livePrice && isFinite(livePrice) && livePrice > 0) {
+        if (!arr.length) arr = [livePrice, livePrice];
+        else arr.push(Number(livePrice));
+      }
+      return arr;
+    }
+
+    function buildMarqueeSparkSvg(coin, copyIdx, series) {
+      if (!series || series.length < 2) {
+        return { svg: '<svg class="cbc-spark-svg" viewBox="0 0 220 34" preserveAspectRatio="none"></svg>', min: 0, max: 0, pct: 0, up: true };
+      }
+      var minV = Math.min.apply(null, series);
+      var maxV = Math.max.apply(null, series);
+      var span = Math.max(maxV - minV, minV * 0.002, 1e-9);
+      var firstV = series[0];
+      var lastV = series[series.length - 1];
+      var pct = firstV > 0 ? (((lastV / firstV) - 1.0) * 100.0) : 0;
+      var up = pct >= 0;
+      var strokeCol = up ? '#10B981' : '#F43F5E';
+      var gid = 'cbcGrad_' + coin + '_' + copyIdx;
+      var w = 220, h = 34, padT = 3, padB = 3;
+      var pts = series.map(function(v, idx) {
+        var x = (idx / (series.length - 1)) * w;
+        var y = padT + (1.0 - (v - minV) / span) * (h - padT - padB);
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      });
+      var lastPt = pts[pts.length - 1].split(',');
+      var areaPts = '0,' + h + ' ' + pts.join(' ') + ' ' + w + ',' + h;
+      var svg = '<svg class="cbc-spark-svg" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+        '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="' + strokeCol + '" stop-opacity="0.30"/>' +
+          '<stop offset="100%" stop-color="' + strokeCol + '" stop-opacity="0.02"/>' +
+        '</linearGradient></defs>' +
+        '<polygon points="' + areaPts + '" fill="url(#' + gid + ')"/>' +
+        '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + strokeCol + '" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>' +
+        '<circle cx="' + lastPt[0] + '" cy="' + lastPt[1] + '" r="2.2" fill="' + strokeCol + '"/>' +
+      '</svg>';
+      return { svg: svg, min: minV, max: maxV, pct: pct, up: up };
+    }
+
+    function ensureMarqueeCardsDom(track) {
+      if (marqueeBuilt && track.children.length === COINS.length * 2) return;
+      var html = '';
+      for (var copyIdx = 0; copyIdx < 2; copyIdx++) {
+        COINS.forEach(function(c) {
+          html += '<div class="crypto-book-card" data-cbc-coin="' + esc(c) + '" data-cbc-copy="' + copyIdx + '" title="Abrir ' + esc(c) + '/USDT en Terminal Spot">' +
+            '<div class="cbc-top">' +
+              '<div><span class="cbc-sym">' + esc(c) + '-USDT</span> <span class="cbc-name">&middot; ' + esc(COIN_NAMES[c] || c) + '</span></div>' +
+              '<span class="cbc-chg up" data-f="chg">--</span>' +
+            '</div>' +
+            '<div class="cbc-price-row">' +
+              '<span class="cbc-price" data-f="price">--</span>' +
+              '<span class="cbc-delta-usd" data-f="delta">--</span>' +
+            '</div>' +
+            '<div class="cbc-range">' +
+              '<span data-f="bid">Bid: --</span>' +
+              '<span data-f="ask">Ask: --</span>' +
+              '<span data-f="vol">Vol: --</span>' +
+            '</div>' +
+            '<div class="cbc-spark-row">' +
+              '<div data-f="spark"></div>' +
+              '<div class="cbc-spark-meta">' +
+                '<span data-f="min7d">Mín 7D --</span>' +
+                '<span data-f="pct7d">7D --</span>' +
+                '<span data-f="max7d">Máx 7D --</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        });
+      }
+      track.innerHTML = html;
+      track.querySelectorAll('.crypto-book-card').forEach(function(card) {
+        card.addEventListener('click', function() {
+          var coin = card.getAttribute('data-cbc-coin');
+          if (coin && window.JBZIntelModals && typeof window.JBZIntelModals.openPair === 'function') {
+            window.JBZIntelModals.openPair(coin, 'spot');
+          }
+        });
+      });
+      marqueeBuilt = true;
+      lastSparkDrawTs = 0;
+    }
+
     function renderMovingCryptoCards(transportDesc) {
       var track = document.getElementById('cryptoMovingTrack');
       var statusEl = document.getElementById('lblFeedTelemetry');
       if (!track) return;
 
-      var cardsHtml = '';
+      ensureMarqueeCardsDom(track);
+
+      var nowTs = Date.now();
+      var intelTs = (SUITE && SUITE.market_intel && SUITE.market_intel.generated_utc) || '';
+      var shouldRedrawSpark = (!lastSparkDrawTs) || (nowTs - lastSparkDrawTs >= 5000) || (intelTs && intelTs !== lastIntelTsForSpark);
+      if (shouldRedrawSpark) {
+        lastSparkDrawTs = nowTs;
+        lastIntelTsForSpark = intelTs;
+      }
+
       var avgSpreadBps = 0;
       var cnt = 0;
+      var sparkCache = {};
       COINS.forEach(function(c) {
         var q = BOOK[c];
         if (!q) return;
         cnt++;
         avgSpreadBps += Number(q.spread_bps || 0.8);
+        if (shouldRedrawSpark) {
+          sparkCache[c] = getCoin7dSeries(c, q.price);
+        }
+      });
+
+      var cards = track.children;
+      for (var i = 0; i < cards.length; i++) {
+        var card = cards[i];
+        var c = card.getAttribute('data-cbc-coin');
+        var copyIdx = card.getAttribute('data-cbc-copy') || '0';
+        var q = BOOK[c];
+        if (!q) continue;
+
         var up = Number(q.change_24h_pct) >= 0;
         var sign = up ? '+' : '';
         var chgUsd = Number(q.change_24h_usd || 0);
-        var tickCls = TICK_DIRECTIONS[c] === 1 ? ' tick-up' : (TICK_DIRECTIONS[c] === -1 ? ' tick-down' : '');
-        cardsHtml += '<div class="crypto-book-card' + tickCls + '">' +
-          '<div class="cbc-top">' +
-            '<div><span class="cbc-sym">' + esc(c) + '-USDT</span> <span class="cbc-name">&middot; ' + esc(COIN_NAMES[c] || c) + '</span></div>' +
-            '<span class="cbc-chg ' + (up ? 'up' : 'down') + '">' + sign + Number(q.change_24h_pct).toFixed(2) + '%</span>' +
-          '</div>' +
-          '<div class="cbc-price-row">' +
-            '<span class="cbc-price">' + fmtPx(q.price) + '</span>' +
-            '<span class="cbc-delta-usd">' + (chgUsd >= 0 ? '+' : '-') + fmtPx(Math.abs(chgUsd)).slice(1) + ' (24h)</span>' +
-          '</div>' +
-          '<div class="cbc-range">' +
-            '<span>Bid: ' + fmtPx(q.bid || q.price) + '</span>' +
-            '<span>Ask: ' + fmtPx(q.ask || q.price) + '</span>' +
-            '<span>Vol: ' + fmtVolCompact(q.volume_24h_usd) + '</span>' +
-          '</div>' +
-        '</div>';
-      });
+        var wantCls = 'crypto-book-card' + (TICK_DIRECTIONS[c] === 1 ? ' tick-up' : (TICK_DIRECTIONS[c] === -1 ? ' tick-down' : ''));
+        if (card.className !== wantCls) card.className = wantCls;
 
-      if (cardsHtml) {
-        track.innerHTML = cardsHtml + cardsHtml;
+        var chgEl = card.querySelector('[data-f="chg"]');
+        if (chgEl) {
+          var chgTxt = sign + Number(q.change_24h_pct).toFixed(2) + '%';
+          if (chgEl.textContent !== chgTxt) chgEl.textContent = chgTxt;
+          var chgCls = 'cbc-chg ' + (up ? 'up' : 'down');
+          if (chgEl.className !== chgCls) chgEl.className = chgCls;
+        }
+        var pxEl = card.querySelector('[data-f="price"]');
+        if (pxEl) {
+          var pxTxt = fmtPx(q.price);
+          if (pxEl.textContent !== pxTxt) pxEl.textContent = pxTxt;
+        }
+        var dlEl = card.querySelector('[data-f="delta"]');
+        if (dlEl) {
+          var dlTxt = (chgUsd >= 0 ? '+' : '-') + fmtPx(Math.abs(chgUsd)).slice(1) + ' (24h)';
+          if (dlEl.textContent !== dlTxt) dlEl.textContent = dlTxt;
+        }
+        var bidEl = card.querySelector('[data-f="bid"]');
+        if (bidEl) bidEl.textContent = 'Bid ' + fmtPx(q.bid || q.price);
+        var askEl = card.querySelector('[data-f="ask"]');
+        if (askEl) askEl.textContent = 'Ask ' + fmtPx(q.ask || q.price);
+        var volEl = card.querySelector('[data-f="vol"]');
+        if (volEl) volEl.textContent = 'Vol ' + fmtVolCompact(q.volume_24h_usd);
+
+        if (shouldRedrawSpark && sparkCache[c]) {
+          var info = buildMarqueeSparkSvg(c, copyIdx, sparkCache[c]);
+          var spEl = card.querySelector('[data-f="spark"]');
+          if (spEl) spEl.innerHTML = info.svg;
+          var minEl = card.querySelector('[data-f="min7d"]');
+          if (minEl) minEl.textContent = 'Mín ' + fmtPx(info.min);
+          var maxEl = card.querySelector('[data-f="max7d"]');
+          if (maxEl) maxEl.textContent = 'Máx ' + fmtPx(info.max);
+          var pctEl = card.querySelector('[data-f="pct7d"]');
+          if (pctEl) {
+            pctEl.textContent = '7D ' + (info.up ? '+' : '') + info.pct.toFixed(2) + '%';
+            pctEl.className = info.up ? 'up' : 'down';
+          }
+        }
       }
+
       if (statusEl) {
         statusEl.textContent = transportDesc + ' · Sincronizado ' + new Date().toISOString().slice(11, 19) + ' UTC · Ticks: ' + tickCounter;
       }
@@ -3314,6 +3572,17 @@
 
     function flushRealtimeReactiveViews(sourceLabel) {
       uiFlushPending = false;
+      if (document.hidden) return;
+      var modalOpen = window.JBZIntelModals && typeof window.JBZIntelModals.isOpen === 'function' && window.JBZIntelModals.isOpen();
+      if (modalOpen) {
+        window.JBZIntelModals.update(SUITE, BOOK);
+        return;
+      }
+
+      var now = Date.now();
+      if (now - lastLightFlushTs < 1500) return;
+      lastLightFlushTs = now;
+
       recalculateAllBotsMarkToMarket();
       renderMovingCryptoCards(sourceLabel);
       updateHeroAndAlgorithmCards();
@@ -3322,12 +3591,22 @@
       renderMasterDecisionLog();
       renderCrossExchangeCertTable();
 
-      if (botEvalView === 'equity') {
-        renderFourBotsPerfChart();
+      if (now - lastHeavyPlotTs >= 8000) {
+        lastHeavyPlotTs = now;
+        if (botEvalView === 'equity' && isElNearViewport('chartFourBotsPerf')) {
+          renderFourBotsPerfChart();
+        }
+        if (isElNearViewport('chartBotTradeSignals')) {
+          renderBotTradeSignalsChart();
+        }
+        if (isElNearViewport('chartSignalThermometer')) {
+          renderSignalThermometerChart();
+        }
+        if (isElNearViewport('chartRealtimeSlidingOps')) {
+          renderLatestOpsAndSlidingMonitor();
+        }
       }
-      renderBotTradeSignalsChart();
-      renderLatestOpsAndSlidingMonitor();
-      renderSignalThermometerChart();
+      if (window.JBZIntelModals) window.JBZIntelModals.update(SUITE, BOOK);
 
       setTimeout(function() {
         TICK_DIRECTIONS = {};
@@ -3339,7 +3618,7 @@
       uiFlushPending = true;
       setTimeout(function() {
         flushRealtimeReactiveViews(sourceLabel);
-      }, 950);
+      }, 1800);
     }
 
     // =========================================================================
@@ -3576,13 +3855,18 @@
         }
       }
 
-      renderLatestOpsAndSlidingMonitor();
+      if (document.hidden || (window.JBZIntelModals && typeof window.JBZIntelModals.isOpen === 'function' && window.JBZIntelModals.isOpen())) {
+        return;
+      }
+      if (isElNearViewport('chartRealtimeSlidingOps')) {
+        renderLatestOpsAndSlidingMonitor();
+      }
       renderBotsInceptionEvolutionTable();
       renderBotActivePositions(selectedBotKey);
       renderMasterDecisionLog();
     }
 
-    // Conexión directa a WebSocket Público OKX v5 (wss://ws.okx.com:8443/ws/v5/public)
+    // Conexión directa a WebSocket Público OKX v5 (solo tickers SPOT + SWAP para bajo uso de CPU)
     function connectOkxPublicWebSocket() {
       if (!window.WebSocket) return;
       try {
@@ -3593,7 +3877,6 @@
           COINS.forEach(function(c) {
             args.push({ channel: 'tickers', instId: c + '-USDT' });
             args.push({ channel: 'tickers', instId: c + '-USDT-SWAP' });
-            args.push({ channel: 'trades', instId: c + '-USDT' });
           });
           okxSocket.send(JSON.stringify({ op: 'subscribe', args: args }));
         };
@@ -4188,7 +4471,7 @@
         };
       });
 
-      Plotly.newPlot('chartFourBotsPerf', traces, {
+      Plotly.react('chartFourBotsPerf', traces, {
         height: 455,
         font: { family: fontFamily, color: '#FFFFFF' },
         margin: { l: 74, r: 28, t: 48, b: 52 },
@@ -4953,7 +5236,7 @@
         };
       });
 
-      Plotly.newPlot('chartSignalThermometer', traces, {
+      Plotly.react('chartSignalThermometer', traces, {
         height: 390,
         barmode: 'group',
         font: { family: fontFamily, color: '#FFFFFF' },
@@ -5123,6 +5406,14 @@
       if (!tb) return;
 
       var allOrders = SUITE.ledger_chain.orders || [];
+      var curSig = (SUITE.ledger_chain.chain_root_sha256 || '') + '|' + logBotFilter + '|' + logSideFilter + '|' + Object.keys(verifiedHashesSet).length + '|' + allOrders.length;
+      var nowLogTs = Date.now();
+      if (curSig === lastLogSig && nowLogTs - lastLogTs < 6000) {
+        return;
+      }
+      lastLogSig = curSig;
+      lastLogTs = nowLogTs;
+
       var closedCountAll = allOrders.filter(function(o) { return o.realized_pnl_usd != null; }).length;
       var filtered = allOrders.filter(function(o) {
         if (logBotFilter !== 'ALL' && o.bot_id !== logBotFilter) return false;
@@ -5532,6 +5823,8 @@
         SUITE.rule_tests_summary = fresh.rule_tests_summary;
         if (fresh.python_source_modules) SUITE.python_source_modules = fresh.python_source_modules;
         if (fresh.supervisor_3tier) SUITE.supervisor_3tier = fresh.supervisor_3tier;
+        if (fresh.market_intel) SUITE.market_intel = fresh.market_intel;
+        if (fresh.bot_e_summary) SUITE.bot_e_summary = fresh.bot_e_summary;
         recalculateAllBotsMarkToMarket();
         updateHeroAndAlgorithmCards();
         renderHybridSupervisorPanel();
@@ -5544,6 +5837,7 @@
         renderMasterDecisionLog();
         runClientCryptographicVerification();
         renderRuleTestsAndCodeSummary();
+        if (window.JBZIntelModals) window.JBZIntelModals.update(SUITE, BOOK);
       }).catch(function() {});
     }
 
@@ -5589,6 +5883,7 @@
           renderCrossExchangeCertTable();
           runClientCryptographicVerification();
           renderRuleTestsAndCodeSummary();
+          if (window.JBZIntelModals) window.JBZIntelModals.update(SUITE, BOOK);
 
           // Sincronizar velas 4H reales desde OKX v5 + cintas 1m de las últimas operaciones de los 4 algoritmos
           refreshLive4hCandlesFromExchange(selectedSigCoin);
@@ -5597,10 +5892,10 @@
             if (op0) ensureReal1mTapeLoaded(op0.coin, !!(data.algo_bots[bk] && data.algo_bots[bk].is_futures));
           });
 
-          // Activar flujo continuo WebSocket + ventana deslizante en tiempo real (1.5s) + conciliación dual OKX / Bybit (5s) + sincronización backend v2.0 (30s)
+          // Activar flujo continuo WebSocket (tickers) + ventana deslizante (2.5s) + conciliación dual OKX / Bybit (5s) + sincronización backend (15s)
           connectOkxPublicWebSocket();
           syncDualExchangeBooksRest();
-          setInterval(advanceRealtimeSlidingWindow, 1500);
+          setInterval(advanceRealtimeSlidingWindow, 2500);
           setInterval(syncDualExchangeBooksRest, 5000);
           setInterval(syncBackendSuiteCycle, 15000);
         });
@@ -5614,6 +5909,26 @@
   })();
   </script>
 
+  <!-- Botón Flotante y Contenedor de los 8 Módulos Modales -->
+  <button type="button" class="jbz-intel-fab" id="jbzIntelFab" title="Abrir Módulo Analítico">
+    <span>✦ Módulo Analítico</span>
+  </button>
+  <div class="jbz-modal-backdrop" id="jbzIntelModalRoot" role="dialog" aria-modal="true" aria-labelledby="jbzIntelModalTitle">
+    <div class="jbz-modal-dialog">
+      <div class="jbz-modal-header">
+        <div class="jbz-modal-title-wrap">
+          <h3 id="jbzIntelModalTitle">Pulso Macro &amp; AI Market Pulse</h3>
+          <p id="jbzIntelModalSub"></p>
+        </div>
+        <div class="jbz-modal-tabs" id="jbzIntelModalTabs"></div>
+        <button type="button" class="jbz-modal-close" id="jbzIntelModalClose" aria-label="Cerrar modal">&times;</button>
+      </div>
+      <div class="jbz-modal-body" id="jbzIntelModalBody"></div>
+    </div>
+  </div>
+
+  <!-- JS de los 8 Módulos Modales -->
+  <script src="intel_modals.js?v=20261228a"></script>
   <!-- JS Corporativo del Portafolio -->
   <script src="../js/futuristic-app.js?v=20261125b"></script>
 </body>
